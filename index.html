@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EmbeddedTools</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, sans-serif;
+      background: light-dark(#f6f7f9, #12151b);
+      color: light-dark(#1d2330, #e6e9ef);
+    }
+
+    body { margin: 0; }
+
+    main {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: clamp(2rem, 8vw, 5rem) 1.25rem;
+    }
+
+    h1 {
+      margin: 0 0 0.5rem;
+      font-size: clamp(2rem, 6vw, 3rem);
+      line-height: 1.15;
+    }
+
+    p { margin: 0; }
+
+    .description {
+      margin-bottom: 2rem;
+      color: light-dark(#475467, #b1bac9);
+    }
+
+    .tool {
+      display: grid;
+      gap: 0.35rem;
+      padding: 1.25rem;
+      border: 1px solid light-dark(#d9dee7, #394150);
+      border-radius: 0.75rem;
+      background: light-dark(#fff, #1b1f27);
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .tool strong {
+      color: light-dark(#245bb9, #8bb5ff);
+      font-size: 1.25rem;
+    }
+
+    .tool:hover strong { text-decoration: underline; }
+
+    .tool:focus-visible {
+      outline: 2px solid light-dark(#245bb9, #8bb5ff);
+      outline-offset: 3px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>EmbeddedTools</h1>
+    <p class="description">Инструменты для разработки встраиваемого ПО</p>
+    <nav aria-label="Инструменты">
+      <a class="tool" href="./epwm/">
+        <strong>ePWM</strong>
+        <span>Временные диаграммы и взаимный сдвиг таймеров ePWM</span>
+      </a>
+    </nav>
+  </main>
+</body>
+</html>

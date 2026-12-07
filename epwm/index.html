@@ -1,0 +1,1213 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сдвиг таймеров ePWM</title>
+<!--
+  Отдельная от модели PMSM страница: по снимку TBCTR, TBSTS.CTRDIR и TBPRD
+  восьми модулей ePWM рисует их счётчики, как они идут друг относительно друга.
+  Всё в одном файле и без внешних библиотек, чтобы страница не зависела ни от
+  CDN, ни от скриптов модели.
+-->
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --text: #1d2330;
+    --muted: #667085;
+    --border: #d9dee7;
+    --grid: #e7eaf0;
+    --axis: #9aa3b2;
+    --accent: #2f6fde;
+    --on-accent: #ffffff;
+    --warn: #b54708;
+    --warn-bg: #fff4e5;
+    --snapshot: #d92d20;
+    --t1: #2f6fde; --t2: #d9480f; --t3: #2b8a3e; --t4: #ae3ec9;
+    --t5: #0c8599; --t6: #c2255c; --t7: #7a5c00; --t8: #495057;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #9aa3b2;
+      --border: #2e3440; --grid: #262b35; --axis: #5c6575; --accent: #6ea2ff; --on-accent: #12151b;
+      --warn: #ffb35c; --warn-bg: #3a2a14; --snapshot: #ff6b5e;
+      --t1: #6ea2ff; --t2: #ff8f4d; --t3: #5fd07a; --t4: #d58cf0;
+      --t5: #3fc5d9; --t6: #ff6fa3; --t7: #e0c04a; --t8: #c3c9d3;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #12151b; --panel: #1b1f27; --text: #e6e9ef; --muted: #9aa3b2;
+    --border: #2e3440; --grid: #262b35; --axis: #5c6575; --accent: #6ea2ff; --on-accent: #12151b;
+    --warn: #ffb35c; --warn-bg: #3a2a14; --snapshot: #ff6b5e;
+    --t1: #6ea2ff; --t2: #ff8f4d; --t3: #5fd07a; --t4: #d58cf0;
+    --t5: #3fc5d9; --t6: #ff6fa3; --t7: #e0c04a; --t8: #c3c9d3;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { color: var(--muted); margin: 0 0 16px; }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  label { display: inline-flex; gap: 6px; align-items: center; }
+  input, select, button, textarea {
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 6px;
+  }
+  input[type="number"] { width: 90px; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
+  button { cursor: pointer; padding: 5px 10px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 760px; }
+  th, td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  td.order { white-space: nowrap; }
+  .order button { padding: 0 6px; line-height: 20px; }
+  .order button:disabled { opacity: 0.3; cursor: default; }
+  .grip { cursor: grab; color: var(--muted); padding: 0 4px; user-select: none; }
+  tr.drop-before td { box-shadow: inset 0 2px 0 var(--accent); }
+  tr.drop-after td { box-shadow: inset 0 -2px 0 var(--accent); }
+  tr.dragging { opacity: 0.4; }
+  .sets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .sets button { border-radius: 16px; padding: 4px 12px; }
+  .sets button.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .sets kbd { font: 11px ui-monospace, Menlo, Consolas, monospace; opacity: 0.6; margin-left: 4px; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
+  tr.off td:not(:first-child) { opacity: 0.45; }
+  .warn { color: var(--warn); }
+  .warnings:empty { display: none; }
+  .warnings {
+    background: var(--warn-bg);
+    color: var(--warn);
+    border-radius: 6px;
+    padding: 6px 10px;
+    margin-top: 8px;
+  }
+  .warnings div + div { margin-top: 2px; }
+  .bulk { display: grid; grid-template-columns: auto 1fr; gap: 6px 8px; align-items: center; }
+  .bulk input { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  #plot-wrap { position: relative; }
+  .height-grip {
+    height: 12px;
+    margin-top: 2px;
+    cursor: ns-resize;
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .height-grip::before {
+    content: "";
+    width: 48px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border);
+  }
+  .height-grip:hover::before, .height-grip.active::before { background: var(--accent); }
+  canvas { display: block; width: 100%; touch-action: none; cursor: crosshair; }
+  details summary { cursor: pointer; color: var(--muted); }
+  details p { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Сдвиг таймеров ePWM</h1>
+  <p class="lead">Введите снимок TBCTR, TBSTS.CTRDIR и TBPRD восьми модулей,
+    сделанный в один и тот же момент, — страница покажет, как их счётчики идут
+    друг относительно друга. Время считается в тактах TBCLK; момент снимка — t = 0.</p>
+
+  <section>
+    <h2>Наборы</h2>
+    <div id="sets" class="sets" role="tablist"></div>
+    <div class="row">
+      <button id="set-add" title="Новый набор — копия текущего">+ Новый набор</button>
+      <button id="set-rename">Переименовать</button>
+      <button id="set-delete">Удалить</button>
+    </div>
+    <div class="hint">Каждый набор хранит свои значения, тип счёта и порядок графиков; правки
+      сразу сохраняются в текущий набор. Переключаться можно и клавишами 1…9: масштаб
+      графика при этом не меняется, а ноль опорного таймера остаётся на том же месте,
+      так что видно только то, чем наборы различаются. Наборы хранятся в этом
+      браузере; чтобы передать набор, скопируйте адрес страницы.</div>
+  </section>
+
+  <section>
+    <h2>Таймеры</h2>
+    <div class="row" style="margin-bottom:8px">
+      <label>Тип счёта для всех
+        <select id="mode-all">
+          <option value="">—</option>
+          <option value="up">вверх (up)</option>
+          <option value="down">вниз (down)</option>
+          <option value="updown">вверх-вниз (up-down)</option>
+        </select>
+      </label>
+      <label>TBPRD для всех <input id="prd-all" type="number" min="1" max="65535" placeholder="—"></label>
+      <button id="order-shift" title="Опорный сверху, остальные по возрастанию сдвига от него">Упорядочить по сдвигу</button>
+      <button id="order-reset">Порядок 1…8</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th title="Порядок графиков: стрелки или перетаскивание за ⠿">Порядок</th>
+            <th>ePWM</th>
+            <th>Показ</th>
+            <th>Тип счёта</th>
+            <th>TBPRD</th>
+            <th>TBCTR</th>
+            <th>CTRDIR</th>
+            <th title="Уровень сравнения A — на графике штриховая линия">CMPA</th>
+            <th title="Длина периода счётчика в тактах TBCLK">Период, тактов</th>
+            <th title="Опорный таймер: сдвиг остальных считается от него">Опорный</th>
+            <th title="На сколько тактов этот таймер опережает опорный (минус — отстаёт)">Сдвиг, тактов</th>
+            <th>Сдвиг, °</th>
+          </tr>
+        </thead>
+        <tbody id="timers"></tbody>
+      </table>
+    </div>
+    <div id="warnings" class="warnings"></div>
+  </section>
+
+  <section>
+    <h2>Вставить из отладчика</h2>
+    <div class="bulk">
+      <label for="bulk-ctr">TBCTR</label><input id="bulk-ctr" placeholder="например: 0 250 500 750 1000 750 500 250">
+      <label for="bulk-dir">CTRDIR</label><input id="bulk-dir" placeholder="1 1 1 1 0 0 0 0">
+      <label for="bulk-prd">TBPRD</label><input id="bulk-prd" placeholder="1000 (одно число — всем)">
+      <label for="bulk-cmpa">CMPA</label><input id="bulk-cmpa" placeholder="500">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="bulk-apply" class="primary">Применить</button>
+      <button id="bulk-fill">Взять текущие</button>
+    </div>
+    <div class="hint">До восьми чисел через пробел, запятую, точку с запятой или с новой строки;
+      можно в шестнадцатеричном виде (0x3E8). Пустая строка не меняет поле. Одно число
+      записывается во все восемь таймеров.</div>
+  </section>
+
+  <section id="plot-section">
+    <div id="plot-toolbar" class="row" style="margin-bottom:8px">
+      <label><input id="overlay" type="checkbox"> Наложить на один график</label>
+      <label><input id="common-scale" type="checkbox" checked> Общая шкала по вертикали</label>
+      <label><input id="show-cmpa" type="checkbox" checked> Показывать CMPA</label>
+      <label>TBCLK, МГц <input id="tbclk" type="number" min="0" step="any" placeholder="—" title="Если задать, ось времени подпишется и в микросекундах"></label>
+      <button id="reset-view" title="Окно в один период, левый край — ноль опорного таймера">Показать один период</button>
+      <button id="fit-height" title="Графики во всю высоту окна; ширина не меняется (Esc — вернуть)">Во всю высоту</button>
+    </div>
+    <div id="plot-wrap"><canvas id="plot"></canvas></div>
+    <div id="height-grip" class="height-grip" title="Потяните, чтобы изменить высоту графиков; двойной щелчок — обычная высота"></div>
+    <div class="hint">«Показать один период» ставит у левого края ноль опорного таймера.
+      Колесо мыши — масштаб по времени, перетаскивание — сдвиг.
+      Наведите курсор, чтобы увидеть значения всех счётчиков в этот такт.
+      Порядок графиков меняется стрелками ▲▼ или перетаскиванием строки за ⠿ в таблице.
+      Высоту графиков можно менять, потянув за полоску под ними, или кнопкой «Во всю высоту».</div>
+  </section>
+
+  <details>
+    <summary>Как считается</summary>
+    <p><b>Вверх:</b> TBCTR идёт 0 → TBPRD и сбрасывается в 0, период TBPRD + 1 тактов.
+      <b>Вниз:</b> TBPRD → 0 и перезагружается TBPRD, период TBPRD + 1.
+      <b>Вверх-вниз:</b> 0 → TBPRD → 0, период 2·TBPRD; здесь направление из
+      TBSTS.CTRDIR (1 — вверх, 0 — вниз) различает два момента с одинаковым TBCTR.</p>
+    <p>Из TBCTR и направления находится место таймера внутри его периода, отсчитанное
+      от начала периода: 0 для счёта вверх и вверх-вниз, TBPRD для счёта вниз.
+      Сдвиг — разность этих мест у таймера и опорного, приведённая к ±½ периода:
+      плюс значит, что таймер опережает опорный. Сдвиг считается только у таймеров
+      с тем же периодом, что у опорного.</p>
+    <p>Предполагается, что все таймеры тактируются одним TBCLK (одинаковые
+      CLKDIV и HSPCLKDIV) и что значения прочитаны в один такт — например, при
+      остановке по точке останова с замороженными таймерами.</p>
+  </details>
+</main>
+
+<script>
+"use strict";
+
+const TIMER_COUNT = 8;
+const MODE_NAMES = { up: "вверх", down: "вниз", updown: "вверх-вниз" };
+// Старый ключ одного снимка — читается лишь затем, чтобы перенести его в наборы.
+const STORAGE_KEY = "epwm-phase-state";
+const SETS_KEY = "epwm-sets";
+
+// Пример по умолчанию: восемь таймеров вверх-вниз, разнесённых на 45°, —
+// сразу видно, что страница умеет показывать сдвиг.
+function defaultState() {
+  const ctr = [0, 250, 500, 750, 1000, 750, 500, 250];
+  const dir = [1, 1, 1, 1, 0, 0, 0, 0];
+  return {
+    timers: ctr.map((c, i) => ({ on: true, mode: "updown", prd: 1000, ctr: c, dir: dir[i], cmpa: 500 })),
+    reference: 0,
+    // Порядок графиков сверху вниз — номера таймеров (с нуля). Таблица идёт
+    // в том же порядке, чтобы строка стояла рядом со своим графиком.
+    order: [0, 1, 2, 3, 4, 5, 6, 7],
+    overlay: false,
+    commonScale: true,
+    showCmpa: true,
+    tbclk: "",
+  };
+}
+
+// state — всегда объект текущего набора, так что правки сразу попадают в него.
+let { sets, active: activeSet } = loadSets();
+let state = sets[activeSet].state;
+// Видимое окно по времени, в тактах. Задаётся по периодам при загрузке и
+// кнопкой, дальше меняется колесом и перетаскиванием.
+let view = { t0: 0, t1: 1 };
+let hoverTick = null;
+
+// ---------- Расчёт ----------
+
+function cycleLength(t) {
+  return t.mode === "updown" ? 2 * t.prd : t.prd + 1;
+}
+
+// Место таймера внутри периода в момент снимка (0 … период − 1).
+function cyclePosition(t) {
+  const prd = t.prd;
+  const ctr = Math.min(Math.max(t.ctr, 0), prd);
+  if (t.mode === "up") return ctr;
+  if (t.mode === "down") return prd - ctr;
+  // Вверх-вниз: на спаде место отсчитывается от вершины. В нижней точке на
+  // спаде 2·TBPRD совпадает с началом следующего периода.
+  return t.dir ? ctr : (2 * prd - ctr) % (2 * prd);
+}
+
+function mod(a, n) {
+  return ((a % n) + n) % n;
+}
+
+// Значение счётчика в такт tick (0 — момент снимка).
+function counterAt(t, tick) {
+  const T = cycleLength(t);
+  const p = mod(cyclePosition(t) + tick, T);
+  if (t.mode === "up") return p;
+  if (t.mode === "down") return t.prd - p;
+  return p <= t.prd ? p : T - p;
+}
+
+function directionAt(t, tick) {
+  if (t.mode === "up") return 1;
+  if (t.mode === "down") return 0;
+  const p = mod(cyclePosition(t) + tick, cycleLength(t));
+  return p < t.prd ? 1 : 0;
+}
+
+// Сдвиг относительно опорного в тактах, приведённый к (−T/2, T/2]; null,
+// если периоды разные и сдвиг не определён.
+function shiftFromReference(t) {
+  const ref = state.timers[state.reference];
+  const T = cycleLength(t);
+  if (T !== cycleLength(ref)) return null;
+  let d = mod(cyclePosition(t) - cyclePosition(ref), T);
+  if (d > T / 2) d -= T;
+  return d;
+}
+
+function validTimer(t) {
+  return Number.isFinite(t.prd) && t.prd >= 1 && Number.isFinite(t.ctr);
+}
+
+// ---------- Состояние: адрес страницы и localStorage ----------
+
+function sanitize(s) {
+  const base = defaultState();
+  if (!s || !Array.isArray(s.timers)) return base;
+  const timers = base.timers.map((d, i) => {
+    const t = s.timers[i] || {};
+    return {
+      on: t.on !== false,
+      mode: MODE_NAMES[t.mode] ? t.mode : d.mode,
+      prd: Number.isFinite(+t.prd) && +t.prd >= 1 ? Math.round(+t.prd) : d.prd,
+      ctr: Number.isFinite(+t.ctr) ? Math.round(+t.ctr) : d.ctr,
+      // В снимках, сохранённых до появления CMPA, его нет — берём середину.
+      cmpa: t.cmpa !== undefined && t.cmpa !== "" && Number.isFinite(+t.cmpa)
+        ? Math.round(+t.cmpa)
+        : Math.round((Number.isFinite(+t.prd) && +t.prd >= 1 ? Math.round(+t.prd) : d.prd) / 2),
+      dir: +t.dir ? 1 : 0,
+    };
+  });
+  const reference = Number.isInteger(s.reference) && s.reference >= 0 && s.reference < TIMER_COUNT ? s.reference : 0;
+  return {
+    timers,
+    reference,
+    order: sanitizeOrder(s.order),
+    overlay: !!s.overlay,
+    commonScale: s.commonScale !== false,
+    showCmpa: s.showCmpa !== false,
+    tbclk: s.tbclk ? String(s.tbclk) : "",
+  };
+}
+
+// Порядок принимается, только если это перестановка 0…7, иначе — 1…8 по номерам.
+function sanitizeOrder(order) {
+  const identity = [...Array(TIMER_COUNT).keys()];
+  if (!Array.isArray(order) || order.length !== TIMER_COUNT) return identity;
+  const o = order.map(Number);
+  const seen = new Set(o);
+  return seen.size === TIMER_COUNT && o.every((i) => Number.isInteger(i) && i >= 0 && i < TIMER_COUNT) ? o : identity;
+}
+
+// Компактная запись в адресе, чтобы ссылкой можно было поделиться снимком:
+// #m=uuuddddd&p=…&c=…&d=…&r=0
+function encodeHash(s) {
+  const modeLetter = { up: "u", down: "d", updown: "x" };
+  const parts = [
+    "m=" + s.timers.map((t) => modeLetter[t.mode]).join(""),
+    "p=" + s.timers.map((t) => t.prd).join(","),
+    "c=" + s.timers.map((t) => t.ctr).join(","),
+    "a=" + s.timers.map((t) => t.cmpa).join(","),
+    "d=" + s.timers.map((t) => t.dir).join(""),
+    "e=" + s.timers.map((t) => (t.on ? 1 : 0)).join(""),
+    "r=" + s.reference,
+  ];
+  if (s.order.some((v, k) => v !== k)) parts.push("n=" + s.order.map((i) => i + 1).join(""));
+  if (s.overlay) parts.push("o=1");
+  if (!s.commonScale) parts.push("s=0");
+  if (!s.showCmpa) parts.push("h=0");
+  if (s.tbclk) parts.push("f=" + s.tbclk);
+  return "#" + parts.join("&");
+}
+
+function decodeHash(hash) {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  if (!params.has("c")) return null;
+  const letterMode = { u: "up", d: "down", x: "updown" };
+  const m = (params.get("m") || "").split("");
+  const p = (params.get("p") || "").split(",");
+  const c = (params.get("c") || "").split(",");
+  const a = (params.get("a") || "").split(",");
+  const d = (params.get("d") || "").split("");
+  const e = (params.get("e") || "").split("");
+  const timers = [];
+  for (let i = 0; i < TIMER_COUNT; i++) {
+    timers.push({ mode: letterMode[m[i]], prd: p[i], ctr: c[i], cmpa: a[i], dir: d[i], on: e[i] !== "0" });
+  }
+  return sanitize({
+    timers,
+    reference: parseInt(params.get("r"), 10),
+    order: params.has("n") ? params.get("n").split("").map((ch) => +ch - 1) : null,
+    overlay: params.get("o") === "1",
+    commonScale: params.get("s") !== "0",
+    showCmpa: params.get("h") !== "0",
+    tbclk: params.get("f") || "",
+  });
+}
+
+function loadSets() {
+  let sets = null;
+  let active = 0;
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETS_KEY));
+    if (saved && Array.isArray(saved.sets) && saved.sets.length) {
+      sets = saved.sets.map((x, k) => ({ name: String(x.name || `Набор ${k + 1}`), state: sanitize(x.state) }));
+      active = Math.min(Math.max(0, saved.active | 0), sets.length - 1);
+    } else {
+      const old = localStorage.getItem(STORAGE_KEY);
+      if (old) sets = [{ name: "Набор 1", state: sanitize(JSON.parse(old)) }];
+    }
+  } catch (e) { /* хранилище недоступно или испорчено — начнём с примера */ }
+  if (!sets) sets = [{ name: "Набор 1", state: defaultState() }];
+
+  // Снимок из ссылки не должен затирать чужой сохранённый набор: если он
+  // совпадает с одним из наборов — открываем тот, иначе добавляем новый.
+  const fromHash = decodeHash(location.hash);
+  if (fromHash) active = adoptState(sets, active, fromHash);
+  return { sets, active };
+}
+
+function adoptState(sets, active, s) {
+  const code = encodeHash(s);
+  if (encodeHash(sets[active].state) === code) return active;
+  const k = sets.findIndex((x) => encodeHash(x.state) === code);
+  if (k >= 0) return k;
+  sets.push({ name: "Из ссылки", state: s });
+  return sets.length - 1;
+}
+
+function saveState() {
+  history.replaceState(null, "", encodeHash(state));
+  try {
+    localStorage.setItem(SETS_KEY, JSON.stringify({ active: activeSet, sets }));
+  } catch (e) { /* не страшно: наборы просто не переживут перезагрузку */ }
+}
+
+// ---------- Наборы ----------
+
+function renderSets() {
+  const box = document.getElementById("sets");
+  box.innerHTML = "";
+  sets.forEach((x, k) => {
+    const b = document.createElement("button");
+    b.setAttribute("role", "tab");
+    b.setAttribute("aria-selected", String(k === activeSet));
+    b.className = k === activeSet ? "active" : "";
+    b.textContent = x.name;
+    if (k < 9) {
+      const kbd = document.createElement("kbd");
+      kbd.textContent = k + 1;
+      b.appendChild(kbd);
+    }
+    b.title = "Двойной щелчок — переименовать";
+    // Щелчок по текущему не перерисовывает вкладки, иначе двойной щелчок
+    // (переименование) пришёлся бы на уже удалённую кнопку.
+    b.addEventListener("click", () => { if (k !== activeSet) switchSet(k); });
+    b.addEventListener("dblclick", renameSet);
+    box.appendChild(b);
+  });
+  document.getElementById("set-delete").disabled = sets.length < 2;
+}
+
+// Масштаб не трогаем, а окно сдвигаем так, чтобы ноль опорного остался на
+// том же месте экрана: при сравнении наборов картинка меняется только там,
+// где отличаются сами таймеры, даже если снимки сделаны в разные моменты.
+function switchSet(k) {
+  if (k < 0 || k >= sets.length) return;
+  const shift = referenceZeroTick(sets[k].state) - referenceZeroTick(state);
+  view = { t0: view.t0 + shift, t1: view.t1 + shift };
+  activeSet = k;
+  state = sets[k].state;
+  update();
+}
+
+function addSet() {
+  const used = new Set(sets.map((x) => x.name));
+  let n = sets.length + 1;
+  while (used.has(`Набор ${n}`)) n++;
+  sets.push({ name: `Набор ${n}`, state: JSON.parse(JSON.stringify(state)) });
+  switchSet(sets.length - 1);
+}
+
+function renameSet() {
+  const name = prompt("Название набора", sets[activeSet].name);
+  if (name === null || !name.trim()) return;
+  sets[activeSet].name = name.trim().slice(0, 40);
+  update({ table: false });
+}
+
+function deleteSet() {
+  if (sets.length < 2) return;
+  if (!confirm(`Удалить «${sets[activeSet].name}»?`)) return;
+  sets.splice(activeSet, 1);
+  switchSet(Math.min(activeSet, sets.length - 1));
+}
+
+// ---------- Таблица ----------
+
+const tbody = document.getElementById("timers");
+const rows = [];
+
+function buildTable() {
+  for (let i = 0; i < TIMER_COUNT; i++) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td class="order"><span class="grip" draggable="true" title="Перетащить">⠿</span><button data-move="-1" title="Выше">▲</button><button data-move="1" title="Ниже">▼</button></td>
+      <td><span class="swatch" style="background:var(--t${i + 1})"></span> ${i + 1}</td>
+      <td><input type="checkbox" data-f="on" aria-label="Показывать ePWM${i + 1}"></td>
+      <td><select data-f="mode">
+        <option value="up">вверх</option>
+        <option value="down">вниз</option>
+        <option value="updown">вверх-вниз</option>
+      </select></td>
+      <td><input type="number" data-f="prd" min="1" max="65535"></td>
+      <td><input type="number" data-f="ctr" min="0" max="65535"></td>
+      <td><select data-f="dir">
+        <option value="1">1 — вверх</option>
+        <option value="0">0 — вниз</option>
+      </select></td>
+      <td><input type="number" data-f="cmpa" min="0" max="65535"></td>
+      <td class="num" data-o="period"></td>
+      <td><input type="radio" name="reference" data-f="reference" aria-label="Опорный ePWM${i + 1}"></td>
+      <td class="num" data-o="shift"></td>
+      <td class="num" data-o="deg"></td>`;
+    tr.addEventListener("input", (ev) => onRowInput(i, ev.target));
+    tr.addEventListener("change", (ev) => onRowInput(i, ev.target));
+    tr.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-move]");
+      if (b) moveTimer(i, +b.dataset.move);
+    });
+    addRowDrag(tr, i);
+    tbody.appendChild(tr);
+    rows.push(tr);
+  }
+}
+
+function onRowInput(i, el) {
+  const f = el.dataset.f;
+  if (!f) return;
+  const t = state.timers[i];
+  if (f === "on") t.on = el.checked;
+  else if (f === "mode") t.mode = el.value;
+  else if (f === "dir") t.dir = +el.value;
+  else if (f === "reference") state.reference = i;
+  else if (f === "prd" || f === "ctr" || f === "cmpa") {
+    // Пока поле пустое или вводится, старое значение держим, а не рисуем мусор.
+    const v = parseNumber(el.value);
+    if (v === null) return;
+    if (f === "prd" && v < 1) return;
+    t[f] = v;
+  }
+  update({ table: false });
+}
+
+function moveTimer(i, delta) {
+  const k = state.order.indexOf(i);
+  const j = k + delta;
+  if (j < 0 || j >= TIMER_COUNT) return;
+  [state.order[k], state.order[j]] = [state.order[j], state.order[k]];
+  update();
+}
+
+// Перетаскивание строки за значок ⠿: строка встаёт перед той, над верхней
+// половиной которой её отпустили, или после неё.
+let draggedTimer = null;
+
+function addRowDrag(tr, i) {
+  const grip = tr.querySelector(".grip");
+  grip.addEventListener("dragstart", (ev) => {
+    draggedTimer = i;
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", String(i));
+    ev.dataTransfer.setDragImage(tr, 10, 10);
+    tr.classList.add("dragging");
+  });
+  grip.addEventListener("dragend", () => {
+    draggedTimer = null;
+    rows.forEach((r) => r.classList.remove("dragging", "drop-before", "drop-after"));
+  });
+  tr.addEventListener("dragover", (ev) => {
+    if (draggedTimer === null) return;
+    ev.preventDefault();
+    const before = dropBefore(tr, ev);
+    tr.classList.toggle("drop-before", before);
+    tr.classList.toggle("drop-after", !before);
+  });
+  tr.addEventListener("dragleave", () => tr.classList.remove("drop-before", "drop-after"));
+  tr.addEventListener("drop", (ev) => {
+    if (draggedTimer === null) return;
+    ev.preventDefault();
+    const before = dropBefore(tr, ev);
+    const order = state.order.filter((x) => x !== draggedTimer);
+    const k = order.indexOf(i);
+    if (k >= 0) order.splice(before ? k : k + 1, 0, draggedTimer);
+    else order.splice(state.order.indexOf(i), 0, draggedTimer);
+    state.order = order;
+    update();
+  });
+}
+
+function dropBefore(tr, ev) {
+  const r = tr.getBoundingClientRect();
+  return ev.clientY < r.top + r.height / 2;
+}
+
+function sortByShift() {
+  const ref = state.reference;
+  // Сначала опорный, затем таймеры с тем же периодом по возрастанию сдвига
+  // от него (в пределах периода, 0…T), в конце — с другим периодом.
+  const key = (i) => {
+    if (i === ref) return -1;
+    const t = state.timers[i];
+    const T = cycleLength(t);
+    if (T !== cycleLength(state.timers[ref])) return Infinity;
+    return mod(cyclePosition(t) - cyclePosition(state.timers[ref]), T) / T;
+  };
+  state.order = [...state.order].sort((a, b) => key(a) - key(b) || a - b);
+  update();
+}
+
+function syncTable() {
+  state.order.forEach((i, k) => {
+    tbody.appendChild(rows[i]);
+    rows[i].querySelector('[data-move="-1"]').disabled = k === 0;
+    rows[i].querySelector('[data-move="1"]').disabled = k === TIMER_COUNT - 1;
+  });
+  rows.forEach((tr, i) => {
+    const t = state.timers[i];
+    tr.querySelector('[data-f="on"]').checked = t.on;
+    tr.querySelector('[data-f="mode"]').value = t.mode;
+    setIfIdle(tr.querySelector('[data-f="prd"]'), t.prd);
+    setIfIdle(tr.querySelector('[data-f="ctr"]'), t.ctr);
+    setIfIdle(tr.querySelector('[data-f="cmpa"]'), t.cmpa);
+    tr.querySelector('[data-f="dir"]').value = String(t.dir);
+    tr.querySelector('[data-f="reference"]').checked = state.reference === i;
+  });
+  document.getElementById("overlay").checked = state.overlay;
+  document.getElementById("common-scale").checked = state.commonScale;
+  document.getElementById("show-cmpa").checked = state.showCmpa;
+  document.getElementById("tbclk").value = state.tbclk;
+}
+
+// Не перебивать поле, которое человек сейчас правит.
+function setIfIdle(input, value) {
+  if (document.activeElement !== input) input.value = value;
+}
+
+function updateDerived() {
+  const warnings = [];
+  rows.forEach((tr, i) => {
+    const t = state.timers[i];
+    tr.classList.toggle("off", !t.on);
+    // В счёте вверх или вниз направление задано режимом, поле лишь для сверки.
+    tr.querySelector('[data-f="dir"]').title = t.mode === "updown"
+      ? "" : "В этом режиме направление определяется типом счёта";
+    const T = cycleLength(t);
+    tr.querySelector('[data-o="period"]').textContent = T;
+    const d = shiftFromReference(t);
+    const shiftCell = tr.querySelector('[data-o="shift"]');
+    const degCell = tr.querySelector('[data-o="deg"]');
+    if (i === state.reference) {
+      shiftCell.textContent = "опорный";
+      degCell.textContent = "0";
+    } else if (d === null) {
+      shiftCell.textContent = "—";
+      degCell.textContent = "—";
+      shiftCell.title = degCell.title = "Период не совпадает с опорным";
+    } else {
+      shiftCell.textContent = (d > 0 ? "+" : "") + d;
+      degCell.textContent = (d > 0 ? "+" : "") + (d / T * 360).toFixed(1);
+      shiftCell.title = degCell.title = "";
+    }
+
+    const name = "ePWM" + (i + 1);
+    if (t.cmpa > t.prd) warnings.push(`${name}: CMPA = ${t.cmpa} больше TBPRD = ${t.prd} — счётчик его не достигнет.`);
+    if (t.cmpa < 0) warnings.push(`${name}: CMPA отрицательный.`);
+    if (t.ctr > t.prd) warnings.push(`${name}: TBCTR = ${t.ctr} больше TBPRD = ${t.prd} — взято TBPRD.`);
+    if (t.ctr < 0) warnings.push(`${name}: TBCTR отрицательный — взят 0.`);
+    if (t.mode === "up" && t.dir === 0) warnings.push(`${name}: счёт вверх, а CTRDIR = 0 — направление не учтено.`);
+    if (t.mode === "down" && t.dir === 1) warnings.push(`${name}: счёт вниз, а CTRDIR = 1 — направление не учтено.`);
+    if (t.prd > 65535 || t.ctr > 65535) warnings.push(`${name}: значение больше 16 бит.`);
+  });
+  document.getElementById("warnings").innerHTML = warnings.map((w) => `<div>${escapeHtml(w)}</div>`).join("");
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+}
+
+// ---------- Вставка списком ----------
+
+function parseNumber(text) {
+  const s = String(text).trim();
+  if (s === "") return null;
+  const v = /^[-+]?0x/i.test(s) ? parseInt(s, 16) : Number(s);
+  return Number.isFinite(v) ? Math.round(v) : null;
+}
+
+function parseList(text) {
+  const items = text.split(/[\s,;]+/).filter(Boolean);
+  if (items.length === 0) return null;
+  const values = items.map(parseNumber);
+  if (values.some((v) => v === null)) return { error: `не число: «${items[values.indexOf(null)]}»` };
+  if (values.length === 1) return { values: Array(TIMER_COUNT).fill(values[0]) };
+  if (values.length > TIMER_COUNT) return { error: `чисел ${values.length}, а таймеров ${TIMER_COUNT}` };
+  return { values };
+}
+
+function applyBulk() {
+  const fields = [["bulk-ctr", "ctr", "TBCTR"], ["bulk-dir", "dir", "CTRDIR"], ["bulk-prd", "prd", "TBPRD"], ["bulk-cmpa", "cmpa", "CMPA"]];
+  const errors = [];
+  const parsed = fields.map(([id, key, label]) => {
+    const r = parseList(document.getElementById(id).value);
+    if (r && r.error) errors.push(`${label}: ${r.error}`);
+    return r && r.values ? { key, values: r.values } : null;
+  });
+  if (errors.length) {
+    alert("Не применено.\n" + errors.join("\n"));
+    return;
+  }
+  parsed.forEach((p) => {
+    if (!p) return;
+    p.values.forEach((v, i) => {
+      const t = state.timers[i];
+      if (p.key === "dir") t.dir = v ? 1 : 0;
+      else if (p.key === "prd") t.prd = Math.max(1, v);
+      else t[p.key] = v;
+    });
+  });
+  update({ resetView: true });
+}
+
+function fillBulk() {
+  document.getElementById("bulk-ctr").value = state.timers.map((t) => t.ctr).join(" ");
+  document.getElementById("bulk-dir").value = state.timers.map((t) => t.dir).join(" ");
+  document.getElementById("bulk-prd").value = state.timers.map((t) => t.prd).join(" ");
+  document.getElementById("bulk-cmpa").value = state.timers.map((t) => t.cmpa).join(" ");
+}
+
+// ---------- График ----------
+
+const canvas = document.getElementById("plot");
+const ctx = canvas.getContext("2d");
+
+function css(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function visibleTimers() {
+  return state.order.map((i) => ({ t: state.timers[i], i })).filter(({ t }) => t.on && validTimer(t));
+}
+
+// Последний до снимка (или в сам снимок) такт, где счётчик опорного равен
+// нулю. От него ведётся окно, чтобы в разных наборах опорная несущая
+// начиналась в одной точке и различались только остальные.
+function referenceZeroTick(s) {
+  const ref = s.timers[s.reference];
+  const zeroPosition = ref.mode === "down" ? ref.prd : 0;
+  return -mod(cyclePosition(ref) - zeroPosition, cycleLength(ref));
+}
+
+function resetView() {
+  const vis = visibleTimers();
+  const T = Math.max(1, ...vis.map(({ t }) => cycleLength(t)));
+  // Один период самого длинного таймера от нуля опорного: при равных
+  // периодах опорный проходит ровно от нуля до нуля.
+  const t0 = referenceZeroTick(state);
+  view = { t0, t1: t0 + T };
+}
+
+// Высота графиков: null — обычная (полосы постоянной высоты), "fit" — во
+// всю высоту окна, число — сколько пикселей натянули полоской. Это удобство
+// смотрящего, а не часть снимка, поэтому лежит отдельно от наборов.
+const PLOT_HEIGHT_KEY = "epwm-plot-height";
+const MIN_PLOT_HEIGHT = 160;
+let plotHeight = loadPlotHeight();
+
+function loadPlotHeight() {
+  try {
+    const v = localStorage.getItem(PLOT_HEIGHT_KEY);
+    if (v === "fit") return "fit";
+    if (v && +v >= MIN_PLOT_HEIGHT) return +v;
+  } catch (e) { /* нет хранилища — обычная высота */ }
+  return null;
+}
+
+function setPlotHeight(h) {
+  plotHeight = h;
+  try {
+    if (h === null) localStorage.removeItem(PLOT_HEIGHT_KEY);
+    else localStorage.setItem(PLOT_HEIGHT_KEY, String(h));
+  } catch (e) { /* не страшно */ }
+  const fit = document.getElementById("fit-height");
+  fit.textContent = h === "fit" ? "Обычная высота" : "Во всю высоту";
+  draw();
+}
+
+// Высота окна за вычетом панели над графиком и полоски под ним — чтобы
+// при прокрутке к панели график целиком помещался на экране.
+function fitHeight() {
+  const toolbar = document.getElementById("plot-toolbar").offsetHeight;
+  return Math.max(MIN_PLOT_HEIGHT, window.innerHeight - toolbar - 8 - 14 - 24);
+}
+
+function plotLayout() {
+  const width = canvas.clientWidth;
+  const vis = visibleTimers();
+  const lanes = state.overlay ? 1 : Math.max(1, vis.length);
+  const margin = { left: 64, right: 12, top: 10, bottom: 34 };
+  const gap = state.overlay ? 0 : 10;
+  const target = plotHeight === "fit" ? fitHeight() : plotHeight;
+  const laneHeight = target
+    ? Math.max(30, (target - margin.top - margin.bottom - (lanes - 1) * gap) / lanes)
+    : state.overlay ? 320 : (width < 600 ? 70 : 84);
+  const height = margin.top + margin.bottom + lanes * laneHeight + (lanes - 1) * gap;
+  return { width, height, margin, laneHeight, gap, vis };
+}
+
+function draw() {
+  const L = plotLayout();
+  const dpr = window.devicePixelRatio || 1;
+  if (canvas.height !== Math.round(L.height * dpr) || canvas.width !== Math.round(L.width * dpr)) {
+    canvas.style.height = L.height + "px";
+    canvas.width = Math.round(L.width * dpr);
+    canvas.height = Math.round(L.height * dpr);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, L.width, L.height);
+  ctx.font = "12px system-ui, sans-serif";
+
+  const x0 = L.margin.left;
+  const x1 = L.width - L.margin.right;
+  const tx = (tick) => x0 + (tick - view.t0) / (view.t1 - view.t0) * (x1 - x0);
+  const plotBottom = L.height - L.margin.bottom;
+
+  const maxPrd = Math.max(1, ...L.vis.map(({ t }) => t.prd));
+  const lanes = state.overlay
+    ? [{ items: L.vis, top: L.margin.top }]
+    : L.vis.map((v, k) => ({ items: [v], top: L.margin.top + k * (L.laneHeight + L.gap) }));
+
+  // Сетка по времени — общая для всех полос.
+  const step = niceStep((view.t1 - view.t0) / Math.max(2, (x1 - x0) / 90));
+  ctx.strokeStyle = css("--grid");
+  ctx.fillStyle = css("--muted");
+  ctx.lineWidth = 1;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const f = parseFloat(state.tbclk);
+  for (let k = Math.ceil(view.t0 / step) * step; k <= view.t1; k += step) {
+    const x = Math.round(tx(k)) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, L.margin.top);
+    ctx.lineTo(x, plotBottom);
+    ctx.stroke();
+    // Подпись у правого края не влезает — сетку рисуем, подпись нет.
+    if (x + 18 > L.width) continue;
+    ctx.fillText(formatTick(k), x, plotBottom + 4);
+    if (f > 0) ctx.fillText(formatMicro(k / f), x, plotBottom + 18);
+  }
+  ctx.textAlign = "left";
+  ctx.fillText("такт", 2, plotBottom + 4);
+  if (f > 0) ctx.fillText("мкс", 2, plotBottom + 18);
+
+  if (L.vis.length === 0) {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("Нет включённых таймеров", (x0 + x1) / 2, (L.margin.top + plotBottom) / 2);
+    return;
+  }
+
+  lanes.forEach((lane) => {
+    const scale = state.overlay || state.commonScale ? maxPrd : lane.items[0].t.prd;
+    const pad = 6;
+    const yTop = lane.top + pad;
+    const yBottom = lane.top + L.laneHeight - pad;
+    const ty = (v) => yBottom - v / scale * (yBottom - yTop);
+
+    // Рамка полосы и уровни 0 и TBPRD.
+    ctx.strokeStyle = css("--axis");
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x0, Math.round(ty(0)) + 0.5);
+    ctx.lineTo(x1, Math.round(ty(0)) + 0.5);
+    ctx.stroke();
+
+    ctx.fillStyle = css("--muted");
+    ctx.textAlign = "right";
+    ctx.textBaseline = "middle";
+    ctx.fillText("0", x0 - 6, ty(0));
+    const levels = state.overlay ? [...new Set(lane.items.map(({ t }) => t.prd))] : [lane.items[0].t.prd];
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = css("--grid");
+    levels.forEach((prd) => {
+      const y = Math.round(ty(prd)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+      ctx.stroke();
+      ctx.fillText(prd, x0 - 6, y);
+    });
+    ctx.setLineDash([]);
+
+    if (!state.overlay) {
+      const { i } = lane.items[0];
+      ctx.fillStyle = css(`--t${i + 1}`);
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.fillText(`ePWM${i + 1}`, x0 + 4, lane.top + 2);
+      ctx.font = "12px system-ui, sans-serif";
+    }
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0, lane.top - 2, x1 - x0, L.laneHeight + 4);
+    ctx.clip();
+    lane.items.forEach(({ t, i }) => drawCounter(t, css(`--t${i + 1}`), tx, ty));
+    if (state.showCmpa) lane.items.forEach(({ t, i }) => drawCmpa(t, i, tx, ty, x0, x1));
+    lane.items.forEach(({ t, i }) => {
+      // Точка снимка: где был счётчик в момент t = 0.
+      ctx.fillStyle = css(`--t${i + 1}`);
+      ctx.beginPath();
+      ctx.arc(tx(0), ty(counterAt(t, 0)), 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+  });
+
+  // Момент снимка.
+  const xs = Math.round(tx(0)) + 0.5;
+  if (xs >= x0 && xs <= x1) {
+    ctx.strokeStyle = css("--snapshot");
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 3]);
+    ctx.beginPath();
+    ctx.moveTo(xs, L.margin.top);
+    ctx.lineTo(xs, plotBottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  if (hoverTick !== null) drawHover(L, tx, x0, x1, plotBottom);
+}
+
+// Счётчик — ломаная по целым тактам. Наклон меняется только в начале
+// периода и на TBPRD, поэтому достаточно этих вершин; между ними линейная
+// интерполяция точно проходит через значения в каждом такте.
+function drawCounter(t, color, tx, ty) {
+  const T = cycleLength(t);
+  const p0 = cyclePosition(t);
+  const v0 = t.mode === "down" ? t.prd : 0;
+  const v1 = t.mode === "down" ? 0 : t.prd;
+  // Для счёта вверх и вниз между TBPRD и следующим началом — один такт сброса.
+  let start = Math.floor((view.t0 + p0) / T) * T - p0 - T;
+  const cycles = (view.t1 - start) / T;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  if (cycles > 20000) {
+    // Периодов больше, чем пикселей, — рисуем полосой размаха.
+    ctx.globalAlpha = 0.25;
+    ctx.fillStyle = color;
+    ctx.fillRect(tx(view.t0), ty(t.prd), tx(view.t1) - tx(view.t0), ty(0) - ty(t.prd));
+    ctx.globalAlpha = 1;
+    return;
+  }
+  ctx.moveTo(tx(start), ty(v0));
+  for (; start <= view.t1 + T; start += T) {
+    ctx.lineTo(tx(start), ty(v0));
+    ctx.lineTo(tx(start + t.prd), ty(v1));
+  }
+  ctx.stroke();
+}
+
+// CMPA — штриховая линия цвета таймера поверх его счётчика. Подпись
+// значения справа ставим только на отдельной полосе: в наложении восемь
+// подписей налезли бы друг на друга.
+function drawCmpa(t, i, tx, ty, x0, x1) {
+  const color = css(`--t${i + 1}`);
+  const y = Math.round(ty(t.cmpa)) + 0.5;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(x0, y);
+  ctx.lineTo(x1, y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (!state.overlay) {
+    const label = `CMPA ${t.cmpa}`;
+    ctx.font = "11px system-ui, sans-serif";
+    const w = ctx.measureText(label).width + 6;
+    ctx.fillStyle = css("--panel");
+    ctx.globalAlpha = 0.85;
+    ctx.fillRect(x1 - w - 2, y - 14, w, 13);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = color;
+    ctx.textAlign = "right";
+    ctx.textBaseline = "bottom";
+    ctx.fillText(label, x1 - 5, y - 2);
+  }
+  ctx.restore();
+}
+
+function drawHover(L, tx, x0, x1, plotBottom) {
+  const x = Math.round(tx(hoverTick)) + 0.5;
+  if (x < x0 || x > x1) return;
+  ctx.strokeStyle = css("--muted");
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, L.margin.top);
+  ctx.lineTo(x, plotBottom);
+  ctx.stroke();
+
+  const f = parseFloat(state.tbclk);
+  const lines = [{ text: `t = ${hoverTick}` + (f > 0 ? ` (${formatMicro(hoverTick / f)} мкс)` : ""), color: css("--text") }];
+  L.vis.forEach(({ t, i }) => {
+    const dir = directionAt(t, hoverTick) ? "↑" : "↓";
+    lines.push({ text: `ePWM${i + 1}: ${counterAt(t, hoverTick)} ${dir}`, color: css(`--t${i + 1}`) });
+  });
+  ctx.font = "12px ui-monospace, Menlo, Consolas, monospace";
+  const w = Math.max(...lines.map((l) => ctx.measureText(l.text).width)) + 16;
+  const h = lines.length * 16 + 10;
+  let bx = x + 10;
+  if (bx + w > x1) bx = x - 10 - w;
+  const by = L.margin.top + 4;
+  ctx.fillStyle = css("--panel");
+  ctx.strokeStyle = css("--border");
+  ctx.globalAlpha = 0.94;
+  ctx.fillRect(bx, by, w, h);
+  ctx.globalAlpha = 1;
+  ctx.strokeRect(bx + 0.5, by + 0.5, w, h);
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  lines.forEach((l, k) => {
+    ctx.fillStyle = l.color;
+    ctx.fillText(l.text, bx + 8, by + 6 + k * 16);
+  });
+  ctx.font = "12px system-ui, sans-serif";
+}
+
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9))));
+  const n = raw / p;
+  const s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+  return Math.max(1, s * p);
+}
+
+function formatTick(k) {
+  return Math.abs(k) >= 1e6 ? (k / 1e6) + "M" : String(Math.round(k));
+}
+
+function formatMicro(us) {
+  return Math.abs(us) >= 100 ? us.toFixed(0) : Math.abs(us) >= 1 ? us.toFixed(2) : us.toFixed(3);
+}
+
+// ---------- Мышь и касания ----------
+
+function tickFromEvent(ev) {
+  const L = plotLayout();
+  const rect = canvas.getBoundingClientRect();
+  const x = ev.clientX - rect.left;
+  const x0 = L.margin.left;
+  const x1 = L.width - L.margin.right;
+  return { tick: view.t0 + (x - x0) / (x1 - x0) * (view.t1 - view.t0), inside: x >= x0 && x <= x1, x0, x1 };
+}
+
+let drag = null;
+
+canvas.addEventListener("pointerdown", (ev) => {
+  canvas.setPointerCapture(ev.pointerId);
+  drag = { x: ev.clientX, t0: view.t0, t1: view.t1 };
+});
+canvas.addEventListener("pointermove", (ev) => {
+  const { tick, inside, x0, x1 } = tickFromEvent(ev);
+  if (drag) {
+    const dt = (ev.clientX - drag.x) / (x1 - x0) * (drag.t1 - drag.t0);
+    view = { t0: drag.t0 - dt, t1: drag.t1 - dt };
+  }
+  hoverTick = inside ? Math.round(tick) : null;
+  draw();
+});
+canvas.addEventListener("pointerup", () => { drag = null; });
+canvas.addEventListener("pointercancel", () => { drag = null; });
+canvas.addEventListener("pointerleave", () => {
+  if (!drag) { hoverTick = null; draw(); }
+});
+canvas.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const { tick } = tickFromEvent(ev);
+  const k = Math.exp(ev.deltaY * 0.0015);
+  const span = (view.t1 - view.t0) * k;
+  if (span < 8 || span > 1e9) return;
+  const a = (tick - view.t0) / (view.t1 - view.t0);
+  view = { t0: tick - a * span, t1: tick + (1 - a) * span };
+  draw();
+}, { passive: false });
+
+// ---------- Сборка ----------
+
+function update({ table = true, resetView: reset = false } = {}) {
+  if (table) syncTable();
+  renderSets();
+  updateDerived();
+  if (reset) resetView();
+  saveState();
+  draw();
+}
+
+buildTable();
+resetView();
+update();
+
+document.getElementById("mode-all").addEventListener("change", (ev) => {
+  if (!ev.target.value) return;
+  state.timers.forEach((t) => { t.mode = ev.target.value; });
+  ev.target.value = "";
+  update({ resetView: true });
+});
+document.getElementById("prd-all").addEventListener("change", (ev) => {
+  const v = parseNumber(ev.target.value);
+  ev.target.value = "";
+  if (v === null || v < 1) return;
+  state.timers.forEach((t) => { t.prd = v; });
+  update({ resetView: true });
+});
+document.getElementById("overlay").addEventListener("change", (ev) => { state.overlay = ev.target.checked; update(); });
+document.getElementById("common-scale").addEventListener("change", (ev) => { state.commonScale = ev.target.checked; update(); });
+document.getElementById("show-cmpa").addEventListener("change", (ev) => { state.showCmpa = ev.target.checked; update(); });
+document.getElementById("tbclk").addEventListener("input", (ev) => { state.tbclk = ev.target.value; update({ table: false }); });
+document.getElementById("reset-view").addEventListener("click", () => { resetView(); draw(); });
+document.getElementById("order-shift").addEventListener("click", sortByShift);
+document.getElementById("order-reset").addEventListener("click", () => {
+  state.order = [...Array(TIMER_COUNT).keys()];
+  update();
+});
+document.getElementById("bulk-apply").addEventListener("click", applyBulk);
+document.getElementById("bulk-fill").addEventListener("click", fillBulk);
+document.querySelectorAll(".bulk input").forEach((el) => {
+  el.addEventListener("keydown", (ev) => { if (ev.key === "Enter") applyBulk(); });
+});
+document.getElementById("set-add").addEventListener("click", addSet);
+document.getElementById("set-rename").addEventListener("click", renameSet);
+document.getElementById("set-delete").addEventListener("click", deleteSet);
+document.addEventListener("keydown", (ev) => {
+  if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  if (ev.target.closest("input, select, textarea")) return;
+  if (/^[1-9]$/.test(ev.key)) switchSet(+ev.key - 1);
+});
+document.getElementById("fit-height").addEventListener("click", () => {
+  if (plotHeight === "fit") {
+    setPlotHeight(null);
+  } else {
+    setPlotHeight("fit");
+    document.getElementById("plot-toolbar").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && plotHeight === "fit") setPlotHeight(null);
+});
+
+// Полоска под графиком: тянется вниз-вверх, двойной щелчок — обычная высота.
+const heightGrip = document.getElementById("height-grip");
+let gripDrag = null;
+heightGrip.addEventListener("pointerdown", (ev) => {
+  heightGrip.setPointerCapture(ev.pointerId);
+  heightGrip.classList.add("active");
+  gripDrag = { y: ev.clientY, h: canvas.clientHeight };
+});
+heightGrip.addEventListener("pointermove", (ev) => {
+  if (!gripDrag) return;
+  setPlotHeight(Math.max(MIN_PLOT_HEIGHT, Math.round(gripDrag.h + ev.clientY - gripDrag.y)));
+});
+const endGripDrag = () => { gripDrag = null; heightGrip.classList.remove("active"); };
+heightGrip.addEventListener("pointerup", endGripDrag);
+heightGrip.addEventListener("pointercancel", endGripDrag);
+heightGrip.addEventListener("dblclick", () => setPlotHeight(null));
+setPlotHeight(plotHeight);
+
+window.addEventListener("resize", draw);
+window.addEventListener("hashchange", () => {
+  const s = decodeHash(location.hash);
+  if (s) switchSet(adoptState(sets, activeSet, s));
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+</script>
+</body>
+</html>
