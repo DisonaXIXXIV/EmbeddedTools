@@ -92,7 +92,16 @@
   .mode-picker { display: inline-flex; gap: 6px; align-items: center; }
   .mode-buttons { display: inline-flex; gap: 3px; }
   .mode-buttons svg { width: 18px; height: 16px; }
-  .reset-button { margin-left: 4px; vertical-align: middle; font-size: 17px; }
+  .reset-button {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 17px;
+    line-height: 1;
+  }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; min-width: 760px; }
   th, td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
@@ -189,13 +198,12 @@
             <th>ePWM</th>
             <th>Тип счёта</th>
             <th>TBPRD</th>
-            <th>TBCTR <button type="button" class="icon-button reset-button" data-reset="ctr"
+            <th>TBCTR <button type="button" class="reset-button" data-reset="ctr"
               aria-label="Сбросить все TBCTR в 0" title="Сбросить все TBCTR в 0">↺</button></th>
             <th>CTRDIR</th>
             <th title="Уровень сравнения A — на графике штриховая линия">CMPA <button type="button"
-              class="icon-button reset-button" data-reset="cmpa" aria-label="Сбросить все CMPA в 0"
+              class="reset-button" data-reset="cmpa" aria-label="Сбросить все CMPA в 0"
               title="Сбросить все CMPA в 0">↺</button></th>
-            <th title="Длина периода счётчика в тактах TBCLK">Период, тактов</th>
             <th title="Опорный таймер: сдвиг остальных считается от него">Опорный</th>
             <th title="На сколько тактов этот таймер опережает опорный (минус — отстаёт)">Сдвиг, тактов</th>
             <th>Сдвиг, °</th>
@@ -265,8 +273,8 @@
 const TIMER_COUNT = 8;
 const MODE_NAMES = { up: "вверх", down: "вниз", updown: "вверх-вниз" };
 const MODE_WAVEFORMS = {
-  up: "M1 12L7 2V12L13 2V12L19 2",
-  down: "M1 2L7 12V2L13 12V2L19 12",
+  up: "M1 12L10 2V12L19 2",
+  down: "M1 2L10 12V2L19 12",
   updown: "M1 12L5.5 2L10 12L14.5 2L19 12",
 };
 // Старый ключ одного снимка — читается лишь затем, чтобы перенести его в наборы.
@@ -575,7 +583,6 @@ function buildTable() {
         <option value="0">0 — вниз</option>
       </select></td>
       <td><input type="number" data-f="cmpa" min="0" max="65535"></td>
-      <td class="num" data-o="period"></td>
       <td><input type="radio" name="reference" data-f="reference" aria-label="Опорный ePWM${i + 1}"></td>
       <td class="num" data-o="shift"></td>
       <td class="num" data-o="deg"></td>`;
@@ -717,7 +724,6 @@ function updateDerived() {
     tr.querySelector('[data-f="dir"]').title = t.mode === "updown"
       ? "" : "В этом режиме направление определяется типом счёта";
     const T = cycleLength(t);
-    tr.querySelector('[data-o="period"]').textContent = T;
     const d = shiftFromReference(t);
     const shiftCell = tr.querySelector('[data-o="shift"]');
     const degCell = tr.querySelector('[data-o="deg"]');
