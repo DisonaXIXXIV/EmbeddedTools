@@ -78,7 +78,21 @@
   input[type="number"] { width: 90px; }
   input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
   button { cursor: pointer; padding: 5px 10px; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  button.primary, .mode-buttons button[aria-pressed="true"] {
+    background: var(--accent); border-color: var(--accent); color: var(--on-accent);
+  }
+  .icon-button {
+    display: inline-grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    line-height: 1;
+  }
+  .mode-picker { display: inline-flex; gap: 6px; align-items: center; }
+  .mode-buttons { display: inline-flex; gap: 3px; }
+  .mode-buttons svg { width: 18px; height: 16px; }
+  .reset-button { margin-left: 4px; vertical-align: middle; font-size: 17px; }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; min-width: 760px; }
   th, td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
@@ -96,7 +110,7 @@
   .sets button.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .sets kbd { font: 11px ui-monospace, Menlo, Consolas, monospace; opacity: 0.6; margin-left: 4px; }
   .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; }
-  tr.off td:not(:first-child) { opacity: 0.45; }
+  tr.off td:not(:first-child, .order) { opacity: 0.45; }
   .warn { color: var(--warn); }
   .warnings:empty { display: none; }
   .warnings {
@@ -158,14 +172,10 @@
   <section>
     <h2>Таймеры</h2>
     <div class="row" style="margin-bottom:8px">
-      <label>Тип счёта для всех
-        <select id="mode-all">
-          <option value="">—</option>
-          <option value="up">вверх (up)</option>
-          <option value="down">вниз (down)</option>
-          <option value="updown">вверх-вниз (up-down)</option>
-        </select>
-      </label>
+      <div class="mode-picker">
+        <span id="mode-all-label">Тип счёта для всех</span>
+        <div id="mode-all" class="mode-buttons" role="group" aria-labelledby="mode-all-label"></div>
+      </div>
       <label>TBPRD для всех <input id="prd-all" type="number" min="1" max="65535" placeholder="—"></label>
       <button id="order-shift" title="Опорный сверху, остальные по возрастанию сдвига от него">Упорядочить по сдвигу</button>
       <button id="order-reset">Порядок 1…8</button>
@@ -174,14 +184,17 @@
       <table>
         <thead>
           <tr>
+            <th aria-label="Показывать"></th>
             <th title="Порядок графиков: стрелки или перетаскивание за ⠿">Порядок</th>
             <th>ePWM</th>
-            <th>Показ</th>
             <th>Тип счёта</th>
             <th>TBPRD</th>
-            <th>TBCTR</th>
+            <th>TBCTR <button type="button" class="icon-button reset-button" data-reset="ctr"
+              aria-label="Сбросить все TBCTR в 0" title="Сбросить все TBCTR в 0">↺</button></th>
             <th>CTRDIR</th>
-            <th title="Уровень сравнения A — на графике штриховая линия">CMPA</th>
+            <th title="Уровень сравнения A — на графике штриховая линия">CMPA <button type="button"
+              class="icon-button reset-button" data-reset="cmpa" aria-label="Сбросить все CMPA в 0"
+              title="Сбросить все CMPA в 0">↺</button></th>
             <th title="Длина периода счётчика в тактах TBCLK">Период, тактов</th>
             <th title="Опорный таймер: сдвиг остальных считается от него">Опорный</th>
             <th title="На сколько тактов этот таймер опережает опорный (минус — отстаёт)">Сдвиг, тактов</th>
@@ -251,6 +264,11 @@
 
 const TIMER_COUNT = 8;
 const MODE_NAMES = { up: "вверх", down: "вниз", updown: "вверх-вниз" };
+const MODE_WAVEFORMS = {
+  up: "M1 12L7 2V12L13 2V12L19 2",
+  down: "M1 2L7 12V2L13 12V2L19 12",
+  updown: "M1 12L5.5 2L10 12L14.5 2L19 12",
+};
 // Старый ключ одного снимка — читается лишь затем, чтобы перенести его в наборы.
 const STORAGE_KEY = "epwm-phase-state";
 const SETS_KEY = "epwm-sets";
@@ -520,20 +538,36 @@ function deleteSet() {
 // ---------- Таблица ----------
 
 const tbody = document.getElementById("timers");
+const modeAll = document.getElementById("mode-all");
 const rows = [];
 
+function modeButtons() {
+  return Object.entries(MODE_NAMES).map(([mode, name]) => `
+    <button type="button" class="icon-button" data-mode="${mode}" aria-pressed="false"
+      aria-label="Счёт ${name}" title="Счёт ${name}">
+      <svg viewBox="0 0 20 14" aria-hidden="true" fill="none" stroke="currentColor"
+        stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+        <path d="${MODE_WAVEFORMS[mode]}"></path>
+      </svg>
+    </button>`).join("");
+}
+
+function syncModeButtons(group, selected) {
+  group.querySelectorAll("[data-mode]").forEach((button) => {
+    button.setAttribute("aria-pressed", String(button.dataset.mode === selected));
+  });
+}
+
 function buildTable() {
+  const buttons = modeButtons();
+  modeAll.innerHTML = buttons;
   for (let i = 0; i < TIMER_COUNT; i++) {
     const tr = document.createElement("tr");
     tr.innerHTML = `
+      <td><input type="checkbox" data-f="on" aria-label="Показывать ePWM${i + 1}"></td>
       <td class="order"><span class="grip" draggable="true" title="Перетащить">⠿</span><button data-move="-1" title="Выше">▲</button><button data-move="1" title="Ниже">▼</button></td>
       <td><span class="swatch" style="background:var(--t${i + 1})"></span> ${i + 1}</td>
-      <td><input type="checkbox" data-f="on" aria-label="Показывать ePWM${i + 1}"></td>
-      <td><select data-f="mode">
-        <option value="up">вверх</option>
-        <option value="down">вниз</option>
-        <option value="updown">вверх-вниз</option>
-      </select></td>
+      <td><div class="mode-buttons" role="group" aria-label="Тип счёта ePWM${i + 1}">${buttons}</div></td>
       <td><input type="number" data-f="prd" min="1" max="65535"></td>
       <td><input type="number" data-f="ctr" min="0" max="65535"></td>
       <td><select data-f="dir">
@@ -550,6 +584,11 @@ function buildTable() {
     tr.addEventListener("click", (ev) => {
       const b = ev.target.closest("[data-move]");
       if (b) moveTimer(i, +b.dataset.move);
+      const mode = ev.target.closest("[data-mode]")?.dataset.mode;
+      if (mode) {
+        state.timers[i].mode = mode;
+        update({ table: false });
+      }
     });
     addRowDrag(tr, i);
     tbody.appendChild(tr);
@@ -562,7 +601,6 @@ function onRowInput(i, el) {
   if (!f) return;
   const t = state.timers[i];
   if (f === "on") t.on = el.checked;
-  else if (f === "mode") t.mode = el.value;
   else if (f === "dir") t.dir = +el.value;
   else if (f === "reference") state.reference = i;
   else if (f === "prd" || f === "ctr" || f === "cmpa") {
@@ -650,7 +688,6 @@ function syncTable() {
   rows.forEach((tr, i) => {
     const t = state.timers[i];
     tr.querySelector('[data-f="on"]').checked = t.on;
-    tr.querySelector('[data-f="mode"]').value = t.mode;
     setIfIdle(tr.querySelector('[data-f="prd"]'), t.prd);
     setIfIdle(tr.querySelector('[data-f="ctr"]'), t.ctr);
     setIfIdle(tr.querySelector('[data-f="cmpa"]'), t.cmpa);
@@ -670,9 +707,12 @@ function setIfIdle(input, value) {
 
 function updateDerived() {
   const warnings = [];
+  const firstMode = state.timers[0].mode;
+  syncModeButtons(modeAll, state.timers.every((t) => t.mode === firstMode) ? firstMode : null);
   rows.forEach((tr, i) => {
     const t = state.timers[i];
     tr.classList.toggle("off", !t.on);
+    syncModeButtons(tr, t.mode);
     // В счёте вверх или вниз направление задано режимом, поле лишь для сверки.
     tr.querySelector('[data-f="dir"]').title = t.mode === "updown"
       ? "" : "В этом режиме направление определяется типом счёта";
@@ -1136,11 +1176,18 @@ buildTable();
 resetView();
 update();
 
-document.getElementById("mode-all").addEventListener("change", (ev) => {
-  if (!ev.target.value) return;
-  state.timers.forEach((t) => { t.mode = ev.target.value; });
-  ev.target.value = "";
+modeAll.addEventListener("click", (ev) => {
+  const mode = ev.target.closest("[data-mode]")?.dataset.mode;
+  if (!mode) return;
+  state.timers.forEach((t) => { t.mode = mode; });
   update({ resetView: true });
+});
+document.querySelectorAll("[data-reset]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const field = button.dataset.reset;
+    state.timers.forEach((t) => { t[field] = 0; });
+    update();
+  });
 });
 document.getElementById("prd-all").addEventListener("change", (ev) => {
   const v = parseNumber(ev.target.value);
