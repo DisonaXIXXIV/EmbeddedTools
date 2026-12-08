@@ -1,0 +1,124 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --page: #f6f7f9;
+  --panel: #fff;
+  --text: #1d2330;
+  --muted: #596579;
+  --border: #d9dee7;
+  --grid: #e7eaf0;
+  --axis: #8895a8;
+  --accent: #245bb9;
+  --vector-fill: #f0f5fe;
+  --phase-a: #2468c4;
+  --phase-b: #b94717;
+  --phase-c: #167444;
+  background: var(--page);
+  color: var(--text);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #12151b;
+    --panel: #1b1f27;
+    --text: #e6e9ef;
+    --muted: #aab3c1;
+    --border: #394150;
+    --grid: #2b3443;
+    --axis: #728096;
+    --accent: #8bb5ff;
+    --vector-fill: #202c40;
+    --phase-a: #78aaff;
+    --phase-b: #ff9e68;
+    --phase-c: #65d391;
+  }
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--accent); }
+
+main {
+  max-width: 75rem;
+  margin: 0 auto;
+  padding: clamp(0.75rem, 3vw, 2rem);
+}
+
+h1 { margin: 0.6rem 0 1rem; font-size: clamp(1.5rem, 4vw, 2rem); }
+h2 { margin: 0; font-size: 1rem; }
+
+.settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.panel {
+  min-width: 0;
+  margin-bottom: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 0.625rem;
+  background: var(--panel);
+}
+
+.panel-heading, .timing, .values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.panel-heading { justify-content: space-between; }
+.timing, .values { margin-top: 0.65rem; font-size: 0.875rem; }
+output { font-variant-numeric: tabular-nums; }
+
+label { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.875rem; }
+input, select {
+  padding: 0.25rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.35rem;
+  background: var(--page);
+  color: var(--text);
+  font: inherit;
+}
+
+input { width: 5.25rem; font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+table { width: 100%; margin-top: 0.5rem; border-collapse: collapse; font-size: 0.875rem; }
+th, td { padding: 0.35rem 0.2rem; border-bottom: 1px solid var(--border); text-align: left; }
+thead th { color: var(--muted); font-weight: 500; }
+tbody th { font-weight: 600; white-space: nowrap; }
+
+.phase-a { --phase: var(--phase-a); }
+.phase-b { --phase: var(--phase-b); }
+.phase-c { --phase: var(--phase-c); }
+.phase-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.3rem;
+  border-radius: 50%;
+  background: var(--phase);
+}
+
+.current-values output { color: var(--phase); }
+.note { margin: 0.55rem 0 0; color: var(--muted); font-size: 0.8125rem; }
+
+canvas { display: block; width: 100%; }
+#vector { height: 245px; margin-top: 0.4rem; cursor: crosshair; }
+.plot { margin-top: 0.5rem; }
+#carrier { height: 150px; }
+#pulses { height: 160px; }
+#currents { height: 236px; }
+
+@media (max-width: 44rem) {
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+@media (max-width: 25rem) {
+  table, .timing { font-size: 0.75rem; }
+  table input { width: clamp(3.35rem, 18vw, 4.5rem); }
+  tbody th { white-space: normal; }
+}

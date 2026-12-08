@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ШИМ и ток</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./model.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <a href="../">← EmbeddedTools</a>
+    <h1>ШИМ и ток</h1>
+
+    <div class="settings">
+      <section class="panel" aria-labelledby="timers-title">
+        <h2 id="timers-title">Таймеры</h2>
+        <table>
+          <thead>
+            <tr><th scope="col">Фаза</th><th scope="col">TBPRD</th><th scope="col">CMPA</th><th scope="col">Заполнение</th></tr>
+          </thead>
+          <tbody>
+            <tr class="phase-a">
+              <th scope="row"><span class="phase-dot"></span>A · ePWM1</th>
+              <td><input type="number" data-period min="1" max="65535" step="1" aria-label="TBPRD ePWM1"></td>
+              <td><input type="number" data-compare="0" min="0" step="1" aria-label="CMPA ePWM1"></td>
+              <td><output data-duty></output></td>
+            </tr>
+            <tr class="phase-b">
+              <th scope="row"><span class="phase-dot"></span>B · ePWM2</th>
+              <td><input type="number" data-period min="1" max="65535" step="1" aria-label="TBPRD ePWM2"></td>
+              <td><input type="number" data-compare="1" min="0" step="1" aria-label="CMPA ePWM2"></td>
+              <td><output data-duty></output></td>
+            </tr>
+            <tr class="phase-c">
+              <th scope="row"><span class="phase-dot"></span>C · ePWM3</th>
+              <td><input type="number" data-period min="1" max="65535" step="1" aria-label="TBPRD ePWM3"></td>
+              <td><input type="number" data-compare="2" min="0" step="1" aria-label="CMPA ePWM3"></td>
+              <td><output data-duty></output></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="timing">
+          <label>TBCLK, МГц <input id="clock" type="number" value="100" min="0.1" max="1000" step="any"></label>
+          <output id="frequency"></output>
+        </div>
+        <p class="note">Таймеры синхронно считают от 0 до TBPRD и обратно.</p>
+      </section>
+
+      <section class="panel vector-panel" aria-labelledby="vector-title">
+        <div class="panel-heading">
+          <h2 id="vector-title">Вектор напряжения</h2>
+          <label>Тип ШИМ
+            <select id="modulation">
+              <option value="cpwm">CPWM</option>
+              <option value="min">DPWM min</option>
+              <option value="max">DPWM max</option>
+              <option value="min-max">DPWM min-max</option>
+            </select>
+          </label>
+        </div>
+        <canvas id="vector" tabindex="0" aria-label="Шестиугольник векторов напряжения. Выберите вектор кликом или стрелками."></canvas>
+        <output id="voltage" class="values"></output>
+        <p class="note">Щёлкните в шестиугольнике, чтобы выставить CMPA. Напряжение ЗПТ — 540 В.</p>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="carrier-title">
+      <h2 id="carrier-title">Несущая и CMPA</h2>
+      <canvas id="carrier" class="plot" role="img" aria-label="Треугольная несущая и три уровня CMPA за один период ШИМ"></canvas>
+    </section>
+
+    <section class="panel" aria-labelledby="pulses-title">
+      <h2 id="pulses-title">Импульсы ШИМ</h2>
+      <canvas id="pulses" class="plot" role="img" aria-label="Управление верхними ключами трёх стоек на общей оси времени"></canvas>
+      <p class="note">1 — открыт верхний ключ, 0 — нижний. Сигналы комплементарные, без паузы между переключениями.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="currents-title">
+      <h2 id="currents-title">Фазные токи</h2>
+      <div id="current-values" class="values current-values">
+        <output class="phase-a"></output><output class="phase-b"></output><output class="phase-c"></output>
+      </div>
+      <canvas id="currents" class="plot" role="img" aria-label="Три фазных тока в амперах. Масштаб одинаковый, середина каждой оси соответствует среднему току фазы."></canvas>
+      <p class="note">Установившийся ток в симметричной звезде со свободной нейтралью. На фазу R = 0,5 Ом, L = 2 мГн, ЭДС = 0. Шкалы в амперах центрированы по среднему току каждой фазы.</p>
+    </section>
+  </main>
+</body>
+</html>
