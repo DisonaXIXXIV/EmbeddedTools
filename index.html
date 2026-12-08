@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>EmbeddedTools</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
   <style>
     :root {
       color-scheme: light dark;
@@ -21,9 +22,18 @@
     }
 
     h1 {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
       margin: 0 0 0.5rem;
       font-size: clamp(2rem, 6vw, 3rem);
       line-height: 1.15;
+    }
+
+    h1 img {
+      flex: none;
+      width: clamp(2rem, 9vw, 3rem);
+      height: auto;
     }
 
     p { margin: 0; }
@@ -64,7 +74,7 @@
 </head>
 <body>
   <main>
-    <h1>EmbeddedTools</h1>
+    <h1><img src="./assets/logo.svg" width="48" height="48" alt="">EmbeddedTools</h1>
     <p class="description">Инструменты для разработки встраиваемого ПО</p>
     <nav aria-label="Инструменты">
       <a class="tool" href="./epwm/">
