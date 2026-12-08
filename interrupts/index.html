@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Таблица прерываний</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font-family: system-ui, sans-serif;
+      --page: light-dark(#f6f7f9, #12151b);
+      --panel: light-dark(#fff, #1b1f27);
+      --heading: light-dark(#eef2f7, #252d39);
+      --hover: light-dark(#edf5ff, #233147);
+      --text: light-dark(#1d2330, #e6e9ef);
+      --muted: light-dark(#596579, #aab3c1);
+      --border: light-dark(#d9dee7, #394150);
+      --accent: light-dark(#245bb9, #8bb5ff);
+      background: var(--page);
+      color: var(--text);
+    }
+
+    body { margin: 0; }
+
+    main {
+      max-width: 100rem;
+      margin: 0 auto;
+      padding: clamp(1rem, 3vw, 2.5rem);
+    }
+
+    a { color: var(--accent); }
+    h1 { margin: 0.75rem 0 1rem; font-size: clamp(1.5rem, 4vw, 2rem); }
+
+    .mcu-picker {
+      display: inline-flex;
+      gap: 0.5rem;
+      align-items: center;
+      margin-bottom: 1rem;
+      font-weight: 600;
+    }
+
+    select {
+      padding: 0.4rem 0.6rem;
+      border: 1px solid var(--border);
+      border-radius: 0.4rem;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 0.5rem;
+      background: var(--panel);
+    }
+
+    .table-wrap:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    table {
+      width: 100%;
+      min-width: 76rem;
+      border-collapse: separate;
+      border-spacing: 0;
+      table-layout: fixed;
+      font: 0.75rem/1.35 ui-monospace, Consolas, monospace;
+    }
+
+    th, td {
+      padding: 0.45rem 0.25rem;
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    th { background: var(--heading); }
+    tr > :last-child { border-right: 0; }
+    tbody tr:last-child > * { border-bottom: 0; }
+    tbody tr:hover, tbody tr:hover th { background: var(--hover); }
+
+    tr > :first-child {
+      position: sticky;
+      left: 0;
+      width: 4.5rem;
+    }
+
+    td small {
+      display: block;
+      margin-top: 0.125rem;
+      font: 0.6875rem/1.3 system-ui, sans-serif;
+    }
+
+    .reserved, td small, .notes { color: var(--muted); }
+
+    .notes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1.25rem;
+      margin: 0.75rem 0 0;
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="../">← EmbeddedTools</a>
+    <h1>Таблица прерываний</h1>
+    <label class="mcu-picker" for="mcu">MCU <select id="mcu"></select></label>
+
+    <div class="table-wrap" role="region" aria-label="Карта каналов PIE" tabindex="0">
+      <table aria-label="Карта каналов PIE" aria-describedby="table-notes">
+        <thead><tr></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <p class="notes" id="table-notes">
+      <span>Ячейки с «—» зарезервированы.</span>
+      <a id="source"></a>
+    </p>
+  </main>
+
+  <script>
+    "use strict";
+
+    const interruptTables = {
+      F2837xD: {
+        channelCount: 16,
+        sourceLabel: "TI SPRUHM8I, таблица 3-2",
+        sourceUrl: "https://coecsl.ece.illinois.edu/me461/Labs/tms320f28379D_TechRefi.pdf#page=102",
+        cpu1Only: ["UPPA", "USBA"],
+        // Каждая строка начинается с канала 1. null и пропущенные в конце каналы зарезервированы.
+        groups: [
+          ["ADCA1", "ADCB1", "ADCC1", "XINT1", "XINT2", "ADCD1", "TIMER0", "WAKE",
+            null, null, null, null, "IPC0", "IPC1", "IPC2", "IPC3"],
+          ["EPWM1_TZ", "EPWM2_TZ", "EPWM3_TZ", "EPWM4_TZ", "EPWM5_TZ", "EPWM6_TZ",
+            "EPWM7_TZ", "EPWM8_TZ", "EPWM9_TZ", "EPWM10_TZ", "EPWM11_TZ", "EPWM12_TZ"],
+          ["EPWM1", "EPWM2", "EPWM3", "EPWM4", "EPWM5", "EPWM6",
+            "EPWM7", "EPWM8", "EPWM9", "EPWM10", "EPWM11", "EPWM12"],
+          ["ECAP1", "ECAP2", "ECAP3", "ECAP4", "ECAP5", "ECAP6"],
+          ["EQEP1", "EQEP2", "EQEP3", null, "CLB1", "CLB2", "CLB3", "CLB4", "SD1", "SD2"],
+          ["SPIA_RX", "SPIA_TX", "SPIB_RX", "SPIB_TX", "MCBSPA_RX", "MCBSPA_TX", "MCBSPB_RX",
+            "MCBSPB_TX", "SPIC_RX", "SPIC_TX"],
+          ["DMA_CH1", "DMA_CH2", "DMA_CH3", "DMA_CH4", "DMA_CH5", "DMA_CH6"],
+          ["I2CA", "I2CA_FIFO", "I2CB", "I2CB_FIFO", "SCIC_RX", "SCIC_TX", "SCID_RX", "SCID_TX",
+            null, null, null, null, null, null, "UPPA"],
+          ["SCIA_RX", "SCIA_TX", "SCIB_RX", "SCIB_TX", "CANA_0", "CANA_1", "CANB_0", "CANB_1",
+            null, null, null, null, null, null, "USBA"],
+          ["ADCA_EVT", "ADCA2", "ADCA3", "ADCA4", "ADCB_EVT", "ADCB2", "ADCB3", "ADCB4",
+            "ADCC_EVT", "ADCC2", "ADCC3", "ADCC4", "ADCD_EVT", "ADCD2", "ADCD3", "ADCD4"],
+          ["CLA1_1", "CLA1_2", "CLA1_3", "CLA1_4", "CLA1_5", "CLA1_6", "CLA1_7", "CLA1_8"],
+          ["XINT3", "XINT4", "XINT5", null, null, "VCU", "FPU_OVERFLOW", "FPU_UNDERFLOW",
+            "EMIF_ERROR", "RAM_CORRECTABLE_ERROR", "FLASH_CORRECTABLE_ERROR", "RAM_ACCESS_VIOLATION",
+            "SYS_PLL_SLIP", "AUX_PLL_SLIP", "CLA OVERFLOW", "CLA UNDERFLOW"],
+        ],
+      },
+    };
+
+    const mcuPicker = document.getElementById("mcu");
+    const table = document.querySelector("table");
+    const source = document.getElementById("source");
+
+    function heading(text, scope) {
+      const th = document.createElement("th");
+      th.scope = scope;
+      th.textContent = text;
+      return th;
+    }
+
+    function renderTable() {
+      const mcu = mcuPicker.value;
+      const { channelCount, groups, cpu1Only, sourceLabel, sourceUrl } = interruptTables[mcu];
+      table.setAttribute("aria-label", `Карта каналов PIE для ${mcu}`);
+
+      const columns = Array.from({ length: channelCount }, (_, channel) =>
+        heading(`INTx.${channel + 1}`, "col"));
+      table.tHead.rows[0].replaceChildren(heading("Группа", "col"), ...columns);
+
+      const rows = groups.map((group, index) => {
+        const row = document.createElement("tr");
+        row.append(heading(`INT${index + 1}.y`, "row"));
+        for (let channel = 0; channel < channelCount; channel++) {
+          const interrupt = group[channel];
+          const cell = row.insertCell();
+          cell.textContent = interrupt ?? "—";
+          cell.classList.toggle("reserved", interrupt == null);
+          if (cpu1Only.includes(interrupt)) {
+            const note = document.createElement("small");
+            note.textContent = "только CPU1";
+            cell.append(note);
+          }
+        }
+        return row;
+      });
+      table.tBodies[0].replaceChildren(...rows);
+
+      source.textContent = sourceLabel;
+      source.href = sourceUrl;
+      table.parentElement.scrollLeft = 0;
+    }
+
+    for (const mcu of Object.keys(interruptTables)) {
+      mcuPicker.add(new Option(mcu, mcu));
+    }
+    mcuPicker.addEventListener("change", renderTable);
+    renderTable();
+  </script>
+</body>
+</html>
