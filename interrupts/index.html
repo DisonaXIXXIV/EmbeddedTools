@@ -13,6 +13,7 @@
       --panel: light-dark(#fff, #1b1f27);
       --heading: light-dark(#eef2f7, #252d39);
       --hover: light-dark(#edf5ff, #233147);
+      --hover-cell: light-dark(#d9e9ff, #304a70);
       --text: light-dark(#1d2330, #e6e9ef);
       --muted: light-dark(#596579, #aab3c1);
       --border: light-dark(#d9dee7, #394150);
@@ -81,7 +82,8 @@
     th { background: var(--heading); }
     tr > :last-child { border-right: 0; }
     tbody tr:last-child > * { border-bottom: 0; }
-    tbody tr:hover, tbody tr:hover th { background: var(--hover); }
+    tbody tr:hover, tbody tr:hover th, .column-highlight { background: var(--hover); }
+    tbody tr:hover .column-highlight { background: var(--hover-cell); }
 
     tr > :first-child {
       position: sticky;
@@ -164,6 +166,16 @@
     const mcuPicker = document.getElementById("mcu");
     const table = document.querySelector("table");
     const source = document.getElementById("source");
+    let highlightedColumn = 0;
+
+    function highlightColumn(index) {
+      if (index === highlightedColumn) return;
+      for (const row of table.rows) {
+        if (highlightedColumn > 0) row.cells[highlightedColumn].classList.remove("column-highlight");
+        if (index > 0) row.cells[index].classList.add("column-highlight");
+      }
+      highlightedColumn = index;
+    }
 
     function heading(text, scope) {
       const th = document.createElement("th");
@@ -173,6 +185,7 @@
     }
 
     function renderTable() {
+      highlightColumn(0);
       const mcu = mcuPicker.value;
       const { channelCount, groups, cpu1Only, sourceLabel, sourceUrl } = interruptTables[mcu];
       table.setAttribute("aria-label", `Карта каналов PIE для ${mcu}`);
@@ -207,6 +220,10 @@
     for (const mcu of Object.keys(interruptTables)) {
       mcuPicker.add(new Option(mcu, mcu));
     }
+    table.addEventListener("pointerover", (event) => {
+      highlightColumn(event.target.closest("th, td")?.cellIndex ?? 0);
+    });
+    table.addEventListener("pointerleave", () => highlightColumn(0));
     mcuPicker.addEventListener("change", renderTable);
     renderTable();
   </script>
