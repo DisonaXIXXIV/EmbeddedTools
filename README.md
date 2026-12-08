@@ -6,6 +6,7 @@
 
 - [ePWM](https://disonaxixxiv.github.io/EmbeddedTools/epwm/) — временные диаграммы и взаимный сдвиг таймеров ePWM по значениям `TBCTR`, `TBSTS.CTRDIR` и `TBPRD`.
 - [Таблица прерываний](https://disonaxixxiv.github.io/EmbeddedTools/interrupts/) — распределение прерываний по группам и каналам PIE для F2837xD.
+- [Ряд Фурье](https://disonaxixxiv.github.io/EmbeddedTools/fourier/) — анализ гармоник сигнала из CSV и восстановление по выбранным гармоникам.
 
 ## Локальный запуск
 

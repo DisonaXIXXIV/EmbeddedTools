@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ряд Фурье</title>
+<link rel="icon" type="image/svg+xml" href="../assets/logo.svg">
+<style>
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --page: light-dark(#f6f7f9, #12151b);
+  --panel: light-dark(#fff, #1b1f27);
+  --text: light-dark(#1d2330, #e6e9ef);
+  --muted: light-dark(#596579, #aab3c1);
+  --border: light-dark(#d9dee7, #394150);
+  --accent: light-dark(#245bb9, #8bb5ff);
+  --on-accent: light-dark(#fff, #12151b);
+  --accent-surface: light-dark(#edf5ff, #233147);
+  --error: light-dark(#b42318, #ff9e9e);
+  --plot-background: #f9fafc;
+  --plot-grid: #e7eaf0;
+  --plot-axis: #9aa3b2;
+  --plot-label: #475467;
+  --plot-raw: rgba(63, 104, 145, .75);
+  --plot-mean: #b54708;
+  --plot-reconstruction: #047857;
+  --plot-rangeFill: rgba(4, 120, 87, .08);
+  --plot-rangeBorder: rgba(4, 120, 87, .5);
+  --plot-cursorA: #b42318;
+  --plot-cursorB: #0e7490;
+  --plot-bar: #6685a6;
+  color: var(--text);
+  background: var(--page);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plot-background: #12151b;
+    --plot-grid: #262b35;
+    --plot-axis: #5c6575;
+    --plot-label: #b8c3d3;
+    --plot-raw: rgba(128, 178, 225, .75);
+    --plot-mean: #ffbe72;
+    --plot-reconstruction: #63e6b4;
+    --plot-rangeFill: rgba(99, 230, 180, .08);
+    --plot-rangeBorder: rgba(99, 230, 180, .5);
+    --plot-cursorA: #ff777d;
+    --plot-cursorB: #75d8cf;
+    --plot-bar: #7695b6;
+  }
+}
+
+*{box-sizing:border-box}body{margin:0}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 18px;background:var(--panel);border-bottom:1px solid var(--border)}
+h1{font-size:19px;margin:0 18px 0 0}label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+select,input,button{font:inherit;color:var(--text);background:var(--page);border:1px solid var(--border);border-radius:5px;padding:5px 8px}
+input[type=number]{width:88px}input[type=checkbox]{accent-color:var(--accent)}
+button{cursor:pointer}button:hover,button.active{background:var(--accent-surface);border-color:var(--accent)}
+main{padding:12px 18px;max-width:1700px;margin:auto}.panel{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:12px;margin-bottom:12px}
+.title{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:8px}.title h2{font-size:15px;margin:0}.hint{font-size:12px;color:var(--muted)}
+canvas{display:block;width:100%;height:430px;touch-action:none;cursor:crosshair}#loadWave{height:330px}#harmonics{height:290px}.panel[hidden]{display:none}
+.readout{display:flex;flex-wrap:wrap;gap:18px;font-size:13px;margin-top:9px;color:var(--muted)}.readout strong{color:var(--text)}.swatch{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:5px}
+#cursorRead,#loadRead{flex-basis:100%;line-height:1.5}
+.harmonic-options{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}.harmonic-options label{cursor:pointer;padding:5px 8px;border:1px solid var(--border);border-radius:5px;background:var(--page);color:var(--muted)}.harmonic-options label.on{border-color:var(--accent);background:var(--accent-surface);color:var(--text)}.harmonic-options input{margin:0}
+.harmonic-options label.unavailable{cursor:default;opacity:.45}
+.harmonic-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:8px;margin-top:10px;font-size:13px}.harmonic-summary>span{display:block;min-width:0;overflow-wrap:anywhere;padding:8px 10px;background:var(--page);border:1px solid var(--border);border-radius:5px;color:var(--muted)}.harmonic-summary #selectionRead{grid-column:1/-1}
+.dropzone{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;border:2px dashed var(--border);border-radius:10px;background:var(--panel);padding:20px 24px;margin-bottom:14px;cursor:pointer}
+.dropzone.drag-over,.dropzone:hover{border-color:var(--accent);background:var(--accent-surface)}
+.dropzone h2{font-size:19px;margin:0 0 8px}.dropzone p{font-size:14px;margin:4px 0;color:var(--muted)}.dropzone strong{color:var(--text)}
+.dropzone button{font-size:16px;font-weight:600;padding:10px 17px;background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.dropzone code{color:var(--accent)}.format{font-size:12px;color:var(--muted);max-width:680px}.format pre{display:inline-block;margin:5px 0;padding:7px 10px;background:var(--page);border-radius:5px;color:var(--text);line-height:1.4}.drop-message{width:100%;display:flex;flex-wrap:wrap;gap:12px}
+.dropzone.loaded{justify-content:flex-start;gap:8px;padding:5px 8px;margin-bottom:8px;border:1px solid var(--border);border-radius:6px}.dropzone.loaded h2,.dropzone.loaded p,.dropzone.loaded .format,.dropzone.loaded #status{display:none}.dropzone.loaded button{font-size:13px;padding:6px 10px}.dropzone.loaded .drop-message{width:auto}.dropzone.loaded #error:empty{display:none}
+#error{color:var(--error);font-size:13px}#status{color:var(--muted);font-size:13px}.small{font-size:12px;color:var(--muted)}
+</style></head><body>
+<header><h1>Ряд Фурье</h1>
+<button id="open">Открыть CSV</button><input id="csvFiles" type="file" accept=".csv,text/csv" multiple hidden>
+<label>Файл <select id="file"></select></label>
+<label>Режим <select id="mode"><option value="pole">Исходный сигнал · 2 графика</option><option value="star">Плавающая звезда · 3 графика</option></select></label>
+<label>Частота ШИМ, Гц <input id="pwm" type="number" min="0.1" max="100000" step="100" value="6000"></label>
+<label><input id="autoBase" type="checkbox" checked> Авточастота</label>
+<label>Основная частота, Гц <input id="base" type="number" min="0.1" max="10000" step="any" value="25" disabled></label>
+<label>Гармоники по <select id="range"><option value="all">всему сигналу</option><option value="cursors">участку A–B</option><option value="view">видимой области</option></select></label>
+<button id="reset">Весь сигнал</button><button id="cursorA" class="active">Курсор A</button><button id="cursorB">Курсор B</button>
+</header>
+<main>
+<section id="dropZone" class="dropzone" aria-label="Область загрузки CSV">
+<div><h2>Откройте данные для построения графиков</h2><p>Перетащите сюда один или несколько файлов <strong>.csv</strong> либо нажмите кнопку.</p><button id="openMain" type="button">Выбрать CSV-файлы…</button></div>
+<div class="format"><strong>Формат файла:</strong> две колонки через запятую — время в секундах и напряжение в вольтах. Необязательный заголовок <code>Time(s),CH1(V)</code>. Числа с десятичной точкой; запись <code>E</code> допустима.<br><pre>Time(s),CH1(V)
+-8.9900E-02,-2.468796E+02
+-8.9899E-02,-2.393984E+02</pre><br>Отсчёты должны идти с равным шагом; повторяющиеся округлённые метки времени допустимы.</div>
+<div class="drop-message"><span id="status">Файлы пока не открыты.</span><span id="error"></span></div>
+</section>
+<div class="panel"><div class="title"><h2 id="upperTitle">Сигнал и среднее за период ШИМ</h2><span class="hint">Левая кнопка: курсор A · правая: курсор B · средняя или Shift+левая: сдвиг · колесо: X · Shift+колесо: Y · Ctrl+колесо: X и Y</span></div>
+<canvas id="wave"></canvas><div class="readout"><span><i class="swatch" style="background:var(--plot-raw)"></i>Исходный сигнал</span><span><i class="swatch" style="background:var(--plot-mean)"></i>Среднее за период ШИМ</span><span id="waveReconLegend"><i class="swatch" style="background:var(--plot-reconstruction)"></i>Сумма выбранных гармоник + DC</span><span id="cursorRead"></span></div></div>
+<div class="panel" id="loadPanel" hidden><div class="title"><h2>Фазное напряжение на нагрузке со свободной нейтралью</h2><span class="hint">Та же ось времени; масштаб Y этого графика меняется отдельно</span></div>
+<canvas id="loadWave"></canvas><div class="readout"><span><i class="swatch" style="background:var(--plot-mean)"></i>Среднее напряжение на нагрузке</span><span><i class="swatch" style="background:var(--plot-reconstruction)"></i>Сумма выбранных гармоник + DC</span><span id="loadRead"></span></div>
+<div class="small">Принято: две другие фазы имеют ту же форму среднего потенциала со сдвигами ±120° по основной частоте. Напряжение фазы нагрузки = (2uA − uB − uC)/3. Края записи, где нет данных для сдвинутых фаз, не отображаются.</div></div>
+<div class="panel"><div class="title"><h2 id="harmonicTitle">Амплитуды гармоник среднего сигнала</h2><span class="hint">Нажмите столбец или переключатель, чтобы добавить гармонику к зелёной кривой · масштаб графика фиксирован</span></div>
+<canvas id="harmonics"></canvas><div id="harmonicToggles" class="harmonic-options"></div><div class="harmonic-summary"><span id="frequencyRead"></span><span id="dc"></span><span id="selectionRead"></span></div></div>
+<div class="small">Всё выполняется локально в браузере. Время отсчётов восстановлено по началу, концу и числу строк CSV: записанные метки времени округлены. Гармоники вычислены по средним значениям полных периодов ШИМ с удалением постоянной составляющей — по всей записи, между курсорами A–B или по видимой области (переключатель «Гармоники по»). Участок подсвечивается на графиках и должен быть не короче периода основной частоты.</div>
+</main>
+<script src="./file-parsers.js"></script>
+<script>
+const $=id=>document.getElementById(id), wave=$('wave'), loadWave=$('loadWave'), harm=$('harmonics');
+const HARMONIC_COUNT=20;
+const S={files:[],data:new Map(),file:'',mode:'pole',analysis:null,loadAnalysis:null,envelope:[],wx:[0,1],wy:[-1,1],ly:[-1,1],hx:[0.5,HARMONIC_COUNT+0.5],hy:[0,1],cursor:[null,null],active:0,drag:null,enabled:new Set([1])};
+const P={l:68,r:20,t:20,b:39};
+const plotColorNames = ["background", "grid", "axis", "label", "raw", "mean", "reconstruction",
+  "rangeFill", "rangeBorder", "cursorA", "cursorB", "bar"];
+let plotColors = readPlotColors();
+
+function readPlotColors() {
+  const style = getComputedStyle(document.documentElement);
+  return Object.fromEntries(plotColorNames.map(name => [name, style.getPropertyValue(`--plot-${name}`).trim()]));
+}
+function dims(c){let d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}let ctx=c.getContext('2d');ctx.setTransform(d,0,0,d,0,0);return {ctx,w,h,box:{x:P.l,y:P.t,w:w-P.l-P.r,h:h-P.t-P.b}}}
+function sx(v,range,b){return b.x+(v-range[0])/(range[1]-range[0])*b.w}function sy(v,range,b){return b.y+b.h-(v-range[0])/(range[1]-range[0])*b.h}
+function ix(px,range,b){return range[0]+(px-b.x)/b.w*(range[1]-range[0])}function iy(py,range,b){return range[0]+(b.y+b.h-py)/b.h*(range[1]-range[0])}
+function niceStep(span){let raw=span/7,mag=10**Math.floor(Math.log10(raw));return [1,2,5,10].map(x=>x*mag).find(x=>x>=raw)||10*mag}
+function fmt(v){return Math.abs(v)>=1000?v.toFixed(0):Math.abs(v)>=10?v.toFixed(2):v.toFixed(4)}
+function precise(v,digits=7){return Number(v.toPrecision(digits)).toString()}
+function formatCursorTime(seconds){let size=Math.abs(seconds);if(size>=1)return `${precise(seconds,10)} с`;if(size>=1e-3)return `${precise(seconds*1e3,10)} мс`;if(size>=1e-6)return `${precise(seconds*1e6,10)} мкс`;if(size===0)return '0 с';return `${precise(seconds*1e9,10)} нс`}
+function formatInterval(seconds){if(seconds===0)return '0 с';if(seconds>=1)return `${precise(seconds)} с`;if(seconds>=1e-3)return `${precise(seconds*1e3)} мс`;if(seconds>=1e-6)return `${precise(seconds*1e6)} мкс`;return `${precise(seconds*1e9)} нс`}
+function formatReciprocal(seconds){if(seconds===0)return '—';let hz=1/seconds;if(hz>=1e9)return `${precise(hz/1e9)} ГГц`;if(hz>=1e6)return `${precise(hz/1e6)} МГц`;if(hz>=1e3)return `${precise(hz/1e3)} кГц`;return `${precise(hz)} Гц`}
+function cursorIntervalText(){let dt=Math.abs(S.cursor[1]-S.cursor[0]);return `Δt = ${formatInterval(dt)} · f = 1/Δt = ${formatReciprocal(dt)}`}
+function axes(c,xr,yr,xlabel,ylabel){let {ctx,w,h,box:b}=dims(c);ctx.clearRect(0,0,w,h);ctx.fillStyle=plotColors.background;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.font='12px Segoe UI,Arial';ctx.strokeStyle=plotColors.grid;ctx.fillStyle=plotColors.label;ctx.lineWidth=1;
+ for(let [range,isX] of [[xr,true],[yr,false]]){let span=range[1]-range[0],st=isX&&xlabel==='Номер гармоники'&&span>=2&&span<=HARMONIC_COUNT+2?1:niceStep(span);for(let v=Math.ceil(range[0]/st)*st;v<=range[1]+st*1e-7;v+=st){let p=isX?sx(v,xr,b):sy(v,yr,b);ctx.beginPath();if(isX){ctx.moveTo(p,b.y);ctx.lineTo(p,b.y+b.h)}else{ctx.moveTo(b.x,p);ctx.lineTo(b.x+b.w,p)}ctx.stroke();ctx.textAlign=isX?'center':'right';ctx.textBaseline=isX?'top':'middle';let label=isX&&xlabel==='Номер гармоники'?String(Number(v.toFixed(3))):fmt(v);ctx.fillText(label,isX?p:b.x-8,isX?b.y+b.h+6:p)}}
+ ctx.strokeStyle=plotColors.axis;ctx.strokeRect(b.x,b.y,b.w,b.h);ctx.fillStyle=plotColors.label;ctx.textAlign='center';ctx.fillText(xlabel,b.x+b.w/2,h-5);ctx.save();ctx.translate(15,b.y+b.h/2);ctx.rotate(-Math.PI/2);ctx.fillText(ylabel,0,0);ctx.restore();return {ctx,b}}
+function targetAnalysis(){return S.mode==='star'?S.loadAnalysis:S.analysis}
+function nearMean(t,a){if(!a)return null;let times=a.times,means=a.means,lo=0,hi=times.length-1;if(t<times[0]||t>times[hi])return null;while(lo<hi){let m=(lo+hi)>>1;if(times[m]<t)lo=m+1;else hi=m}if(lo===0)return means[0];let f=(t-times[lo-1])/(times[lo]-times[lo-1]);return means[lo-1]*(1-f)+means[lo]*f}
+function rawAt(t){let d=S.data.get(S.file);if(!d||t<d.start||t>d.end)return null;let u=(t-d.start)/d.dt,i=Math.min(Math.floor(u),d.count-2),f=u-i;return d.values[i]*(1-f)+d.values[i+1]*f}
+function cursorDifference(valueAt){if(S.cursor.some(t=>t==null))return null;let a=valueAt(S.cursor[0]),b=valueAt(S.cursor[1]);return a==null||b==null?null:b-a}
+function voltageText(v){return v==null?'—':`${fmt(v)} В`}
+function reconstructedAt(t){let a=targetAnalysis();if(!a)return null;let value=a.dc;for(let h of a.harmonics){if(h.available!==false&&S.enabled.has(h.n))value+=h.amplitude*Math.cos(2*Math.PI*h.hz*t+h.phase_deg*Math.PI/180)}return value}
+function drawMean(ctx,b,a,yr){ctx.strokeStyle=plotColors.mean;ctx.lineWidth=2.1;ctx.beginPath();let started=false;for(let i=0;i<a.times.length;i++){let x=sx(a.times[i],S.wx,b);if(x<b.x-2||x>b.x+b.w+2)continue;let y=sy(a.means[i],yr,b);if(!started){ctx.moveTo(x,y);started=true}else ctx.lineTo(x,y)}ctx.stroke()}
+function drawFitRange(ctx,b){let a=targetAnalysis();if(!a?.fit_range||$('range').value==='all')return;let x0=sx(a.fit_range[0],S.wx,b),x1=sx(a.fit_range[1],S.wx,b);ctx.fillStyle=plotColors.rangeFill;ctx.fillRect(x0,b.y,x1-x0,b.h);ctx.strokeStyle=plotColors.rangeBorder;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x0,b.y);ctx.lineTo(x0,b.y+b.h);ctx.moveTo(x1,b.y);ctx.lineTo(x1,b.y+b.h);ctx.stroke()}
+function drawReconstruction(ctx,b,a,yr){let lo=Math.max(S.wx[0],a.fit_range[0]),hi=Math.min(S.wx[1],a.fit_range[1]);if(hi<=lo)return;let steps=Math.max(200,Math.min(2400,Math.ceil(b.w*2)));ctx.strokeStyle=plotColors.reconstruction;ctx.lineWidth=2.2;ctx.setLineDash([7,5]);ctx.beginPath();for(let i=0;i<=steps;i++){let t=lo+(hi-lo)*i/steps,x=sx(t,S.wx,b),y=sy(reconstructedAt(t),yr,b);if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();ctx.setLineDash([])}
+function drawCursors(ctx,b){for(let i=0;i<2;i++){let t=S.cursor[i];if(t==null)continue;let x=sx(t,S.wx,b);ctx.strokeStyle=i?plotColors.cursorB:plotColors.cursorA;ctx.setLineDash([5,4]);ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x,b.y);ctx.lineTo(x,b.y+b.h);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=ctx.strokeStyle;ctx.font='bold 12px Segoe UI';ctx.fillText(i?'B':'A',x+6,b.y+15)}}
+function drawWave(){let {ctx,b}=axes(wave,S.wx,S.wy,'Время, с','Напряжение, В');ctx.save();ctx.beginPath();ctx.rect(b.x,b.y,b.w,b.h);ctx.clip();drawFitRange(ctx,b);
+ ctx.strokeStyle=plotColors.raw;ctx.lineWidth=1;let e=S.envelope;ctx.beginPath();for(let i=0;i<e.length;i++){if(e[i]===null)continue;let x=b.x+(i+.5)/e.length*b.w;ctx.moveTo(x,sy(e[i][0],S.wy,b));ctx.lineTo(x,sy(e[i][1],S.wy,b))}ctx.stroke();
+ if(S.analysis){drawMean(ctx,b,S.analysis,S.wy);if(S.mode==='pole')drawReconstruction(ctx,b,S.analysis,S.wy)}drawCursors(ctx,b);ctx.restore();
+ let read=S.cursor.map((t,i)=>{if(t==null)return `${i?'B':'A'}: —`;let mean=nearMean(t,S.analysis),parts=[`${i?'B':'A'}: ${formatCursorTime(t)}`,`исходный ${voltageText(rawAt(t))}`,`среднее ${voltageText(mean)}`];if(S.mode==='pole')parts.push(`сумма ${voltageText(reconstructedAt(t))}`);return parts.join(', ')});let difference='';if(S.cursor.every(t=>t!=null)){let parts=[`B − A: ${cursorIntervalText()}`,`ΔU исходного = ${voltageText(cursorDifference(rawAt))}`,`ΔU среднего = ${voltageText(cursorDifference(t=>nearMean(t,S.analysis)))}`];if(S.mode==='pole')parts.push(`ΔU суммы = ${voltageText(cursorDifference(reconstructedAt))}`);difference=`<br>${parts.join(' · ')}`}$('cursorRead').innerHTML=`<strong>${read.join(' · ')}${difference}</strong>`}
+function drawLoadWave(){if(S.mode!=='star'||!S.loadAnalysis)return;let {ctx,b}=axes(loadWave,S.wx,S.ly,'Время, с','Напряжение нагрузки, В');ctx.save();ctx.beginPath();ctx.rect(b.x,b.y,b.w,b.h);ctx.clip();drawFitRange(ctx,b);drawMean(ctx,b,S.loadAnalysis,S.ly);drawReconstruction(ctx,b,S.loadAnalysis,S.ly);drawCursors(ctx,b);ctx.restore();
+ let read=S.cursor.map((t,i)=>{if(t==null)return `${i?'B':'A'}: —`;let mean=nearMean(t,S.loadAnalysis);return `${i?'B':'A'}: ${formatCursorTime(t)}, среднее ${voltageText(mean)}, сумма ${voltageText(mean==null?null:reconstructedAt(t))}`});let difference='';if(S.cursor.every(t=>t!=null)){let parts=[`B − A: ${cursorIntervalText()}`,`ΔU нагрузки = ${voltageText(cursorDifference(t=>nearMean(t,S.loadAnalysis)))}`,`ΔU суммы = ${voltageText(cursorDifference(t=>nearMean(t,S.loadAnalysis)==null?null:reconstructedAt(t)))}`];difference=`<br>${parts.join(' · ')}`}$('loadRead').innerHTML=`<strong>${read.join(' · ')}${difference}</strong>`}
+function drawHarm(){let a=targetAnalysis();if(!a)return;let {ctx,b}=axes(harm,S.hx,S.hy,'Номер гармоники','Амплитуда, В');ctx.save();ctx.beginPath();ctx.rect(b.x,b.y,b.w,b.h);ctx.clip();for(let h of a.harmonics){if(h.available===false)continue;let x=sx(h.n,S.hx,b),barw=Math.max(5,Math.abs(sx(h.n+.7,S.hx,b)-x));ctx.fillStyle=S.enabled.has(h.n)?plotColors.reconstruction:plotColors.bar;let top=sy(h.amplitude,S.hy,b),zero=sy(0,S.hy,b);ctx.fillRect(x-barw/2,top,barw,zero-top);if(x>b.x&&x<b.x+b.w){ctx.fillStyle=plotColors.label;ctx.textAlign='center';ctx.font='11px Segoe UI';ctx.fillText(fmt(h.amplitude),x,top-5)}}ctx.restore();$('dc').textContent=`Постоянная составляющая: ${fmt(a.dc)} В`}
+function updateSelection(){let available=new Set(targetAnalysis().harmonics.filter(h=>h.available!==false).map(h=>h.n));for(let n of S.enabled)if(!available.has(n))S.enabled.delete(n);let selected=[...S.enabled].sort((a,b)=>a-b);$('selectionRead').textContent=`Включены гармоники: ${selected.length?selected.join(', '):'нет (только DC)'}`;for(let label of $('harmonicToggles').children){let n=Number(label.dataset.n),on=S.enabled.has(n);label.classList.toggle('on',on);label.querySelector('input').checked=on}render()}
+function toggleHarmonic(n){let h=targetAnalysis().harmonics[n-1];if(!h||h.available===false)return;if(S.enabled.has(n))S.enabled.delete(n);else S.enabled.add(n);updateSelection()}
+function renderToggles(){let box=$('harmonicToggles');box.replaceChildren();for(let h of targetAnalysis().harmonics){let label=document.createElement('label');label.dataset.n=h.n;let check=document.createElement('input');check.type='checkbox';check.checked=S.enabled.has(h.n);check.disabled=h.available===false;check.onchange=()=>toggleHarmonic(h.n);if(h.available===false)label.classList.add('unavailable');label.append(check,document.createTextNode(h.available===false?` ${h.n} (вне диапазона)`:` ${h.n} (${Number(h.hz.toFixed(2))} Гц)`));box.append(label)}updateSelection()}
+function render(){drawWave();if(S.mode==='star')drawLoadWave();drawHarm()}
+function integralAt(d,t){let u=Math.max(0,Math.min(d.count,(t-d.start)/d.dt)),i=Math.min(Math.floor(u),d.count-1);return d.prefix[i]+(u-i)*d.values[i]}
+function estimateBaseFrequency(means,pwm){
+ let m=means.length,period=1/pwm,span=m*period;if(m<32)throw Error('Запись слишком короткая для поиска основной частоты');
+ let dc=means.reduce((a,b)=>a+b,0)/m,energy=0;for(let y of means)energy+=(y-dc)**2;
+ if(energy<1e-8)throw Error('Сигнал почти постоянный: частоту определить нельзя');
+ let n=1;while(n<m*4)n*=2;let re=new Float64Array(n),im=new Float64Array(n);
+ for(let i=0;i<m;i++)re[i]=(means[i]-dc)*(0.5-0.5*Math.cos(2*Math.PI*i/(m-1)));
+ for(let i=1,j=0;i<n;i++){let bit=n>>1;while(j&bit){j^=bit;bit>>=1}j^=bit;if(i<j){let v=re[i];re[i]=re[j];re[j]=v}}
+ for(let len=2;len<=n;len*=2){let angle=-2*Math.PI/len,cr=Math.cos(angle),ci=Math.sin(angle);
+  for(let start=0;start<n;start+=len){let wr=1,wi=0;for(let j=0;j<len/2;j++){let a=start+j,b=a+len/2,tr=wr*re[b]-wi*im[b],ti=wr*im[b]+wi*re[b];re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;let next=wr*cr-wi*ci;wi=wr*ci+wi*cr;wr=next}}}
+ let low=Math.max(.1,1.5/span),high=Math.min(1000,pwm/4),binHz=pwm/n;
+ let first=Math.max(1,Math.ceil(low/binHz)),last=Math.min(n/2-1,Math.floor(high/binHz));if(last<=first)throw Error('Недостаточно периодов для поиска основной частоты');
+ let peak=first,peakPower=-1;for(let k=first;k<=last;k++){let power=re[k]*re[k]+im[k]*im[k];if(power>peakPower){peakPower=power;peak=k}}
+ // Refine the FFT peak by fitting sin/cos on the unwindowed PWM means.
+ function fitPower(f){let cc=0,ss=0,cs=0,c1=0,s1=0,yc=0,ys=0,omega=2*Math.PI*f;
+  for(let i=0;i<m;i++){let t=i*period,c=Math.cos(omega*t),s=Math.sin(omega*t),y=means[i]-dc;cc+=c*c;ss+=s*s;cs+=c*s;c1+=c;s1+=s;yc+=y*c;ys+=y*s}
+  cc-=c1*c1/m;ss-=s1*s1/m;cs-=c1*s1/m;let det=cc*ss-cs*cs;
+  return det>1e-12?(yc*yc*ss-2*yc*ys*cs+ys*ys*cc)/det:0}
+ let hz=peak*binHz,score=fitPower(hz),step=binHz;
+ for(let round=0;round<9;round++){let bestHz=hz,bestScore=score;for(let candidate of [hz-step,hz+step]){if(candidate<low||candidate>high)continue;let power=fitPower(candidate);if(power>bestScore){bestHz=candidate;bestScore=power}}hz=bestHz;score=bestScore;step/=2}
+ let explained=score/energy;if(explained<.05)throw Error('Основная частота определяется неуверенно; выключите «Авточастота» и задайте её вручную');
+ return {hz,explained}
+}
+function fitHarmonics(times,means,base,harmonicCount=HARMONIC_COUNT){
+ // Fit DC and all harmonics together, so incomplete cycles do not leak the
+ // fundamental into higher harmonics.
+ const count=2*harmonicCount+1,matrix=Array.from({length:count},()=>new Float64Array(count+1)),basis=new Float64Array(count);
+ for(let i=0;i<means.length;i++){basis[0]=1;for(let k=1;k<=harmonicCount;k++){let angle=2*Math.PI*k*base*times[i];basis[2*k-1]=Math.cos(angle);basis[2*k]=Math.sin(angle)}
+  for(let row=0;row<count;row++){matrix[row][count]+=basis[row]*means[i];for(let col=0;col<=row;col++)matrix[row][col]+=basis[row]*basis[col]}}
+ for(let row=0;row<count;row++)for(let col=row+1;col<count;col++)matrix[row][col]=matrix[col][row];
+ for(let col=0;col<count;col++){let pivot=col;for(let row=col+1;row<count;row++)if(Math.abs(matrix[row][col])>Math.abs(matrix[pivot][col]))pivot=row;
+  if(Math.abs(matrix[pivot][col])<1e-8)throw Error(`Недостаточно данных для разложения на ${harmonicCount} гармоник`);
+  if(pivot!==col){let temp=matrix[col];matrix[col]=matrix[pivot];matrix[pivot]=temp}
+  let scale=matrix[col][col];for(let j=col;j<=count;j++)matrix[col][j]/=scale;
+  for(let row=0;row<count;row++){if(row===col)continue;let factor=matrix[row][col];for(let j=col;j<=count;j++)matrix[row][j]-=factor*matrix[col][j]}}
+ let dc=matrix[0][count],harmonics=[];for(let k=1;k<=harmonicCount;k++){let a=matrix[2*k-1][count],b=matrix[2*k][count];harmonics.push({n:k,hz:k*base,amplitude:Math.hypot(a,b),phase_deg:Math.atan2(-b,a)*180/Math.PI})}
+ return {times,means,dc,harmonics,base_hz:base}
+}
+function fitDisplayedSignal(times,means,base,pwm){let visibleCount=Math.min(HARMONIC_COUNT,Math.max(0,Math.floor((pwm/2-1e-6)/base)));
+ if(!visibleCount)throw Error('Основная частота выше половины частоты ШИМ: усреднённый сигнал нельзя разложить без наложения частот');
+ let result=fitHarmonics(times,means,base,visibleCount);
+ for(let n=visibleCount+1;n<=HARMONIC_COUNT;n++)result.harmonics.push({n,hz:n*base,amplitude:null,phase_deg:null,available:false});
+ result.availableHarmonics=visibleCount;return result
+}
+function pwmMeans(d,pwm){let period=1/pwm,first=Math.ceil(d.start/period-1e-10),last=Math.floor(d.end/period+1e-10),times=[],means=[];
+ for(let p=first;p<last;p++){let left=p*period,right=left+period;if(left<d.start||right>d.end)continue;times.push((left+right)/2);means.push((integralAt(d,right)-integralAt(d,left))*d.dt/period)}
+ if(!means.length)throw Error('В записи нет полного периода ШИМ');return {times,means}
+}
+// Keep only PWM periods that lie entirely inside the chosen segment.
+function sliceRange(series,range,pwm){if(!range)return series;let half=.5/pwm,eps=half*1e-6,times=[],means=[];
+ for(let i=0;i<series.times.length;i++){let t=series.times[i];if(t-half>=range[0]-eps&&t+half<=range[1]+eps){times.push(t);means.push(series.means[i])}}
+ if(!means.length)throw Error('На выбранном участке нет ни одного полного периода ШИМ (для напряжения на нагрузке края записи недоступны)');return {times,means}
+}
+function fitPart(all,range,base,pwm){let part=sliceRange(all,range,pwm),half=.5/pwm,span=part.times.at(-1)-part.times[0]+2*half;
+ if(range&&span<(1-1e-6)/base)throw Error(`Участок для гармоник (${formatInterval(span)}) короче периода основной частоты (${formatInterval(1/base)}): расширьте его`);
+ // Means are kept for the whole record so the averaged curve is still drawn everywhere.
+ return {...fitDisplayedSignal(part.times,part.means,base,pwm),times:all.times,means:all.means,fit_range:[part.times[0]-half,part.times.at(-1)+half]}
+}
+function computeAnalysis(d,pwm,base,range){let all=pwmMeans(d,pwm),detected=null,baseNote='';
+ if(base===null){if(!range)detected=estimateBaseFrequency(all.means,pwm);else{let part=sliceRange(all,range,pwm),global=null;try{global=estimateBaseFrequency(all.means,pwm)}catch(e){}
+  // A segment shorter than ~1.5 periods of the record's fundamental cannot see it, and the local search would latch onto a false peak.
+  if(global&&part.means.length/pwm<1.5/global.hz){detected=global;baseNote='по всей записи: участок слишком короткий для автоопределения'}
+  else try{detected=estimateBaseFrequency(part.means,pwm)}catch(e){if(!global)throw e;detected=global;baseNote='по всей записи: на участке не определилась'}}
+  base=detected.hz}
+ return {...fitPart(all,range,base,pwm),pwm_hz:pwm,auto_confidence:detected?.explained??null,base_note:baseNote}
+}
+function shiftedLoad(sourceTimes,source,shift){let step=sourceTimes[1]-sourceTimes[0],first=sourceTimes[0],last=sourceTimes.at(-1),times=[],means=[];
+ if(sourceTimes.length<3||last-first<=2*shift)throw Error('Запись слишком короткая для модели трёх фаз со сдвигом 120°');
+ function at(t){let u=(t-first)/step,i=Math.max(0,Math.min(source.length-2,Math.floor(u))),fraction=Math.max(0,Math.min(1,u-i));return source[i]*(1-fraction)+source[i+1]*fraction}
+ for(let i=0;i<source.length;i++){let t=sourceTimes[i];if(t-shift<first||t+shift>last)continue;let a=source[i],b=at(t-shift),c=at(t+shift);times.push(t);means.push((2*a-b-c)/3)}
+ return {times,means}
+}
+function computeLoadAnalysis(pole,range){let shift=1/(3*pole.base_hz),load=shiftedLoad(pole.times,pole.means,shift);
+ if(load.means.length<20)throw Error('После сдвига фаз осталось слишком мало отсчётов');
+ return {...fitPart(load,range,pole.base_hz,pole.pwm_hz),pwm_hz:pole.pwm_hz}
+}
+function makeEnvelope(d,x0,x1,width){width=Math.max(100,Math.min(2400,width));let out=new Array(width),v=d.values;
+ for(let p=0;p<width;p++){let left=x0+(x1-x0)*p/width,right=x0+(x1-x0)*(p+1)/width;if(right<=d.start||left>=d.end){out[p]=null;continue}
+  let a=Math.max(0,Math.min(d.count-1,Math.floor((left-d.start)/d.dt))),b=Math.max(a+1,Math.min(d.count,Math.floor((right-d.start)/d.dt)+1)),low=Infinity,high=-Infinity;
+  for(let i=a;i<b;i++){let x=v[i];if(x<low)low=x;if(x>high)high=x}out[p]=[low,high]}
+ return out
+}
+function analysisRange(){let m=$('range').value;if(m==='cursors'){if(S.cursor.some(t=>t==null))return null;let [a,b]=S.cursor;return a<b?[a,b]:[b,a]}if(m==='view')return [S.wx[0],S.wx[1]];return null}
+function rangeText(a,range){if(!range)return 'Участок: весь сигнал';let [lo,hi]=a.fit_range,span=hi-lo;return `Участок: ${formatCursorTime(lo)} … ${formatCursorTime(hi)} · ${formatInterval(span)} · периодов основной частоты: ${precise(span*a.base_hz,3)}`}
+// keepView: recalculation after moving cursors/zoom must not reset the user's Y scales.
+function refreshAnalysis(keepView=false){if(!S.file)return;try{$('error').textContent='';let pwm=Number($('pwm').value),auto=$('autoBase').checked,base=auto?null:Number($('base').value),range=analysisRange();if(!(pwm>=.1&&pwm<=100000)||(!auto&&!(base>=.1&&base<=10000)))throw Error('Частоты вне допустимого диапазона');S.analysis=computeAnalysis(S.data.get(S.file),pwm,base,range);S.loadAnalysis=S.mode==='star'?computeLoadAnalysis(S.analysis,range):null;if(auto)$('base').value=Number(S.analysis.base_hz.toFixed(4));let count=targetAnalysis().availableHarmonics,how=auto?` (автоматически${S.analysis.base_note?', '+S.analysis.base_note:''})`:' (вручную)';$('frequencyRead').textContent=`Основная частота: ${Number(S.analysis.base_hz.toFixed(4))} Гц${how}${count<HARMONIC_COUNT?` · Доступны гармоники 1–${count} при ШИМ ${pwm} Гц`:''} · ${rangeText(targetAnalysis(),range)}`;if(!keepView){let f=S.data.get(S.file),pad=(f.maximum-f.minimum)*.06;S.wy=[f.minimum-pad,f.maximum+pad];if(S.loadAnalysis){let low=Infinity,high=-Infinity;for(let value of S.loadAnalysis.means){if(value<low)low=value;if(value>high)high=value}let space=Math.max(1,(high-low)*.12);S.ly=[low-space,high+space]}S.hx=[.5,HARMONIC_COUNT+.5]}let max=Math.max(...targetAnalysis().harmonics.filter(x=>x.available!==false).map(x=>x.amplitude));S.hy=[0,max*1.18||1];renderToggles();render();schedulePlot()}catch(e){$('error').textContent=e.message}}
+let analysisTimer;function scheduleAnalysis(kind){if($('range').value!==kind)return;clearTimeout(analysisTimer);analysisTimer=setTimeout(()=>refreshAnalysis(true),150)}
+function updatePlot(){if(!S.file)return;try{let width=Math.round(wave.clientWidth-P.l-P.r);S.envelope=makeEnvelope(S.data.get(S.file),S.wx[0],S.wx[1],width);render()}catch(e){$('error').textContent=e.message}}
+let timer;function schedulePlot(){clearTimeout(timer);timer=setTimeout(updatePlot,80);render()}
+function reset(){if(!S.file)return;let d=S.data.get(S.file);S.wx=[d.start,d.end];S.cursor=[d.start+(d.end-d.start)*.3,d.start+(d.end-d.start)*.7];S.envelope=[];refreshAnalysis()}
+function pos(ev,c){let r=c.getBoundingClientRect();return {x:ev.clientX-r.left,y:ev.clientY-r.top}}
+function zoom(range,focus,factor,minSpan=1e-9){let a=focus+(range[0]-focus)*factor,b=focus+(range[1]-focus)*factor;if(b-a<minSpan)return range;return [a,b]}
+function wheel(ev,c,which){if(!S.file)return;ev.preventDefault();let {box:b}=dims(c),p=pos(ev,c),timeChart=which!=='harm',xrange=timeChart?S.wx:S.hx,yrange=which==='wave'?S.wy:which==='load'?S.ly:S.hy;let factor=Math.exp(Math.sign(ev.deltaY)*.18),doX=!ev.shiftKey||ev.ctrlKey,doY=ev.shiftKey||ev.ctrlKey;
+ if(doX){let next=zoom(xrange,ix(p.x,xrange,b),factor,timeChart?S.data.get(S.file).dt*3:.15);if(timeChart)S.wx=next;else S.hx=next}if(doY){let next=zoom(yrange,iy(p.y,yrange,b),factor,.001);if(which==='wave')S.wy=next;else if(which==='load')S.ly=next;else S.hy=next}render();if(timeChart&&doX){schedulePlot();scheduleAnalysis('view')}}
+function down(ev,c,which){if(!S.file)return;let mouse=ev.pointerType==='mouse',right=mouse&&ev.button===2,pan=mouse&&(ev.button===1||ev.button===0&&ev.shiftKey);if(mouse&&ev.button!==0&&ev.button!==1&&!right)return;if(which==='harm'&&right)return;if(right||pan)ev.preventDefault();let p=pos(ev,c),{box:b}=dims(c);c.setPointerCapture(ev.pointerId);let target=mouse?(right?1:0):S.active,ci=-1;if(which!=='harm'){if(mouse){if(!pan)ci=target}else{for(let i=0;i<2;i++)if(S.cursor[i]!=null&&Math.abs(sx(S.cursor[i],S.wx,b)-p.x)<9)ci=i}}S.drag={which,start:p,last:p,moved:false,cursor:ci,target,pan};if(which!=='harm'&&!pan){S.active=ci>=0?ci:target;if(mouse){S.cursor[target]=ix(p.x,S.wx,b);render();scheduleAnalysis('cursors')}}updateButtons()}
+function move(ev,c,which){if(!S.drag||S.drag.which!==which)return;let p=pos(ev,c),d=S.drag,{box:b}=dims(c);if(Math.hypot(p.x-d.start.x,p.y-d.start.y)>3)d.moved=true;
+ if(d.cursor>=0){S.cursor[d.cursor]=ix(p.x,S.wx,b);render();scheduleAnalysis('cursors')}else if(d.moved){let timeChart=which!=='harm',xr=timeChart?S.wx:S.hx,yr=which==='wave'?S.wy:which==='load'?S.ly:S.hy,dx=(d.last.x-p.x)/b.w*(xr[1]-xr[0]),dy=(p.y-d.last.y)/b.h*(yr[1]-yr[0]);if(timeChart){S.wx=[xr[0]+dx,xr[1]+dx];if(which==='wave')S.wy=[yr[0]+dy,yr[1]+dy];else S.ly=[yr[0]+dy,yr[1]+dy];schedulePlot();scheduleAnalysis('view')}else{S.hx=[xr[0]+dx,xr[1]+dx];S.hy=[yr[0]+dy,yr[1]+dy];drawHarm()}}d.last=p}
+function up(ev,c,which){if(!S.drag||S.drag.which!==which)return;let d=S.drag,p=pos(ev,c);if(which!=='harm'&&!d.pan&&(d.cursor>=0||!d.moved)){let {box:b}=dims(c);S.cursor[d.cursor>=0?d.cursor:d.target]=ix(p.x,S.wx,b);render();scheduleAnalysis('cursors')}else if(!d.moved&&which==='harm'&&!d.pan){let {box:b}=dims(c),n=Math.round(ix(p.x,S.hx,b));if(n>=1&&n<=HARMONIC_COUNT)toggleHarmonic(n)}S.drag=null}
+function updateButtons(){$('cursorA').classList.toggle('active',S.active===0);$('cursorB').classList.toggle('active',S.active===1)}
+for(let [c,which] of [[wave,'wave'],[loadWave,'load']]){c.addEventListener('wheel',e=>wheel(e,c,which),{passive:false});c.addEventListener('contextmenu',e=>e.preventDefault());c.addEventListener('auxclick',e=>e.preventDefault());c.addEventListener('pointerdown',e=>down(e,c,which));c.addEventListener('pointermove',e=>move(e,c,which));c.addEventListener('pointerup',e=>up(e,c,which));c.addEventListener('pointercancel',()=>S.drag=null)}
+harm.addEventListener('click',e=>{if(!S.file||e.button!==0)return;let {box:b}=dims(harm),p=pos(e,harm),n=Math.round(ix(p.x,S.hx,b));if(n>=1&&n<=HARMONIC_COUNT)toggleHarmonic(n)});
+harm.addEventListener('contextmenu',e=>e.preventDefault());
+$('cursorA').onclick=()=>{S.active=0;updateButtons()};$('cursorB').onclick=()=>{S.active=1;updateButtons()};$('reset').onclick=reset;
+$('file').onchange=()=>{S.file=$('file').value;reset()};$('pwm').onchange=()=>refreshAnalysis();$('range').onchange=()=>refreshAnalysis(true);$('base').onchange=()=>{if(!$('autoBase').checked)refreshAnalysis()};$('autoBase').onchange=()=>{$('base').disabled=$('autoBase').checked;refreshAnalysis()};
+$('mode').onchange=()=>{S.mode=$('mode').value;$('loadPanel').hidden=S.mode!=='star';$('waveReconLegend').hidden=S.mode==='star';$('upperTitle').textContent=S.mode==='star'?'Потенциал фазы: исходный сигнал и среднее за период ШИМ':'Сигнал и среднее за период ШИМ';$('harmonicTitle').textContent=S.mode==='star'?'Гармоники напряжения на нагрузке':'Амплитуды гармоник среднего сигнала';refreshAnalysis()};
+function chooseFiles(){$('csvFiles').click()}
+$('open').onclick=chooseFiles;
+$('openMain').onclick=e=>{e.stopPropagation();chooseFiles()};
+$('dropZone').onclick=chooseFiles;
+async function loadFiles(chosen){if(!chosen.length)return;$('open').disabled=$('openMain').disabled=true;$('error').textContent='';let loaded=[];
+ try{for(let file of chosen){$('status').textContent=`Загрузка ${file.name}…`;let d=await parseSignalFile(file);S.data.set(d.name,d);let i=S.files.findIndex(x=>x.name===d.name);if(i>=0)S.files[i]=d;else{S.files.push(d);let option=document.createElement('option');option.value=option.textContent=d.name;$('file').append(option)}loaded.push(d.name)}
+  if(loaded.length){S.file=loaded[0];$('file').value=S.file;reset();$('status').textContent=`Загружено файлов: ${S.files.length}. Можно открыть дополнительные CSV.`}}
+ catch(err){$('error').textContent=err.message;$('status').textContent=loaded.length?`Загружено файлов: ${S.files.length}`:'Откройте CSV-файл.';if(loaded.length){S.file=loaded[0];$('file').value=S.file;reset()}}
+ finally{$('open').disabled=$('openMain').disabled=false;$('dropZone').classList.toggle('loaded',S.files.length>0);$('openMain').textContent=S.files.length>0?'Открыть ещё CSV':'Выбрать CSV-файлы…'}
+}
+$('csvFiles').onchange=async e=>{await loadFiles([...e.target.files]);e.target.value=''};
+let drop=$('dropZone');
+drop.addEventListener('dragenter',e=>{e.preventDefault();drop.classList.add('drag-over')});
+drop.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';drop.classList.add('drag-over')});
+drop.addEventListener('dragleave',e=>{if(!drop.contains(e.relatedTarget))drop.classList.remove('drag-over')});
+drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('drag-over');return loadFiles([...e.dataTransfer.files])});
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>e.preventDefault());
+window.addEventListener('resize',()=>{if(S.file){render();schedulePlot()}});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  plotColors = readPlotColors();
+  if (S.file) render();
+});
+</script></body></html>
