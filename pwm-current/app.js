@@ -14,9 +14,13 @@ const pulsesCanvas = document.getElementById("pulses");
 const currentsCanvas = document.getElementById("currents");
 const phaseNames = ["A", "B", "C"];
 const corners = ["100", "110", "010", "011", "001", "101"];
+const PLOT_LEFT = 84;
+const PLOT_RIGHT = 8;
 
 const state = { period: 5000, clockMHz: 100, mode: "cpwm", target: { alpha: 135, beta: 90 } };
 state.compare = compareForVector(state.target, state.mode, state.period);
+let timeView = { start: 0, end: 3 };
+let vectorPointer = null;
 
 function format(value, decimals = 2) {
   const rounded = Math.abs(value) < 0.5 * 10 ** -decimals ? 0 : value;
@@ -127,23 +131,31 @@ function drawVector(vector, colors) {
 
 function plot(canvas, laneCount, colors) {
   const { context: ctx, width, height } = surface(canvas);
-  const left = 84;
-  const right = width - 8;
+  const left = PLOT_LEFT;
+  const right = width - PLOT_RIGHT;
   const top = 8;
   const bottom = height - 23;
   const laneHeight = (bottom - top) / laneCount;
-  const ticks = 2 * state.period;
-  const x = tick => left + tick / ticks * (right - left);
-  const duration = ticks / state.clockMHz;
-  const [timeScale, unit] = duration >= 1e6 ? [1e6, "с"] : duration >= 1e3 ? [1e3, "мс"] : [1, "мкс"];
+  const cycleTicks = 2 * state.period;
+  const firstTick = timeView.start * cycleTicks;
+  const lastTick = timeView.end * cycleTicks;
+  const span = lastTick - firstTick;
+  const firstCycle = Math.floor(timeView.start);
+  const cycleStarts = Array.from({ length: Math.ceil(timeView.end) - firstCycle }, (_, index) =>
+    (firstCycle + index) * cycleTicks);
+  const x = tick => left + (tick - firstTick) / span * (right - left);
+  const lastTime = lastTick / state.clockMHz;
+  const [timeScale, unit] = lastTime >= 1e6 ? [1e6, "с"] : lastTime >= 1e3 ? [1e3, "мс"] : [1, "мкс"];
+  const labelStep = span / (4 * state.clockMHz * timeScale);
+  const decimals = Math.max(0, Math.ceil(-Math.log10(labelStep)) + 1);
 
   for (let index = 0; index <= 4; index++) {
-    const tick = index / 4 * ticks;
+    const tick = firstTick + index / 4 * span;
     const position = x(tick);
     line(ctx, colors.grid, position, top, position, bottom);
     ctx.fillStyle = colors.muted;
     ctx.textAlign = index === 0 ? "left" : index === 4 ? "right" : "center";
-    const time = format(tick / state.clockMHz / timeScale, 4);
+    const time = format(tick / state.clockMHz / timeScale, decimals);
     ctx.fillText(index === 4 ? `${time} ${unit}` : time, position, bottom + 12);
   }
 
@@ -158,17 +170,25 @@ function plot(canvas, laneCount, colors) {
     ctx.fillText(text, align === "left" ? 0 : left - 8, y);
   }
 
-  return { ctx, left, right, x, lane, label };
+  function clipTraces() {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, top, right - left, bottom - top);
+    ctx.clip();
+  }
+
+  return { ctx, left, right, x, lane, label, cycleStarts, clipTraces };
 }
 
 function drawCarrier(colors) {
-  const { ctx, left, right, x, lane, label } = plot(carrierCanvas, 1, colors);
+  const { ctx, left, right, x, lane, label, cycleStarts, clipTraces } = plot(carrierCanvas, 1, colors);
   const bounds = lane(0);
   const y = count => bounds.bottom - count / state.period * (bounds.bottom - bounds.top);
   label("TBCTR", bounds.middle, colors.muted, "left");
   label(format(state.period, 0), bounds.top, colors.muted);
   label("0", bounds.bottom, colors.muted);
 
+  clipTraces();
   // Offset the colored dashes so coinciding CMPA levels remain distinguishable.
   ctx.setLineDash([6, 15]);
   state.compare.forEach((value, phase) => {
@@ -176,12 +196,15 @@ function drawCarrier(colors) {
     line(ctx, colors.phases[phase], left, y(value), right, y(value), 2);
   });
   ctx.setLineDash([]);
-  line(ctx, colors.text, left, bounds.bottom, x(state.period), bounds.top, 1.5);
-  line(ctx, colors.text, x(state.period), bounds.top, right, bounds.bottom, 1.5);
+  for (const start of cycleStarts) {
+    line(ctx, colors.text, x(start), bounds.bottom, x(start + state.period), bounds.top, 1.5);
+    line(ctx, colors.text, x(start + state.period), bounds.top, x(start + 2 * state.period), bounds.bottom, 1.5);
+  }
+  ctx.restore();
 }
 
 function drawPulses(intervals, colors) {
-  const { ctx, left, right, x, lane, label } = plot(pulsesCanvas, 3, colors);
+  const { ctx, left, right, x, lane, label, cycleStarts, clipTraces } = plot(pulsesCanvas, 3, colors);
   phaseNames.forEach((name, phase) => {
     const bounds = lane(phase);
     const y = gate => gate ? bounds.top : bounds.bottom;
@@ -190,21 +213,25 @@ function drawPulses(intervals, colors) {
     label("1", bounds.top, colors.muted);
     label("0", bounds.bottom, colors.muted);
 
+    clipTraces();
     ctx.strokeStyle = colors.phases[phase];
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(left, y(intervals[0].gates[phase]));
-    for (const interval of intervals) {
-      const level = y(interval.gates[phase]);
-      ctx.lineTo(x(interval.start), level);
-      ctx.lineTo(x(interval.stop), level);
+    ctx.moveTo(x(cycleStarts[0]), y(intervals[0].gates[phase]));
+    for (const start of cycleStarts) {
+      for (const interval of intervals) {
+        const level = y(interval.gates[phase]);
+        ctx.lineTo(x(start + interval.start), level);
+        ctx.lineTo(x(start + interval.stop), level);
+      }
     }
     ctx.stroke();
+    ctx.restore();
   });
 }
 
 function drawCurrents({ samples, mean }, colors) {
-  const { ctx, left, right, x, lane, label } = plot(currentsCanvas, 3, colors);
+  const { ctx, left, right, x, lane, label, cycleStarts, clipTraces } = plot(currentsCanvas, 3, colors);
   const maxRipple = Math.max(...samples.flatMap(sample => sample.ripple.map(Math.abs)));
   const span = maxRipple > 1e-9 ? maxRipple * 1.14 : 1;
   const decimals = Math.max(2, Math.ceil(-Math.log10(span)) + 1);
@@ -219,12 +246,16 @@ function drawCurrents({ samples, mean }, colors) {
     label(format(average - span, decimals), bounds.bottom, colors.muted);
     line(ctx, colors.grid, left, bounds.middle, right, bounds.middle);
 
+    clipTraces();
     ctx.strokeStyle = colors.phases[phase];
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(left, y(samples[0].ripple[phase]));
-    for (const sample of samples.slice(1)) ctx.lineTo(x(sample.tick), y(sample.ripple[phase]));
+    ctx.moveTo(x(cycleStarts[0]), y(samples[0].ripple[phase]));
+    for (const start of cycleStarts) {
+      for (const sample of samples) ctx.lineTo(x(start + sample.tick), y(sample.ripple[phase]));
+    }
     ctx.stroke();
+    ctx.restore();
   });
 }
 
@@ -302,14 +333,34 @@ modeInput.addEventListener("change", () => {
   applyVector(state.target ?? vectorFromCompare(state.compare, state.period));
 });
 
-vectorCanvas.addEventListener("click", event => {
+function vectorAtPointer(event) {
   const box = vectorCanvas.getBoundingClientRect();
   const { scale, centerX, centerY } = vectorGeometry(box.width, box.height);
   const alpha = (event.clientX - box.left - centerX) / scale;
   const beta = (centerY - (event.clientY - box.top)) / scale;
   const vector = limitVector({ alpha, beta });
-  if (Math.hypot(alpha - vector.alpha, beta - vector.beta) * scale <= 3) applyVector(vector);
+  const onHexagon = Math.hypot(alpha - vector.alpha, beta - vector.beta) * scale <= 3;
+  return { vector, onHexagon };
+}
+
+vectorCanvas.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || vectorPointer !== null) return;
+  const { vector, onHexagon } = vectorAtPointer(event);
+  if (!onHexagon) return;
+  vectorCanvas.setPointerCapture(event.pointerId);
+  vectorPointer = event.pointerId;
+  applyVector(vector);
 });
+
+vectorCanvas.addEventListener("pointermove", event => {
+  if (event.pointerId === vectorPointer) applyVector(vectorAtPointer(event).vector);
+});
+
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  vectorCanvas.addEventListener(type, event => {
+    if (event.pointerId === vectorPointer) vectorPointer = null;
+  });
+}
 
 vectorCanvas.addEventListener("keydown", event => {
   const movement = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
@@ -318,6 +369,23 @@ vectorCanvas.addEventListener("keydown", event => {
   const vector = state.target ?? vectorFromCompare(state.compare, state.period);
   applyVector({ alpha: vector.alpha + 10 * movement[0], beta: vector.beta + 10 * movement[1] });
 });
+
+function zoomTime(event) {
+  if (event.deltaY === 0 || event.ctrlKey) return;
+  event.preventDefault();
+  const box = event.currentTarget.getBoundingClientRect();
+  const fraction = (event.clientX - box.left - PLOT_LEFT) / (box.width - PLOT_LEFT - PLOT_RIGHT);
+  const anchor = Math.max(0, Math.min(1, fraction));
+  const length = timeView.end - timeView.start;
+  const nextLength = Math.max(0.08, Math.min(24, length * Math.exp(Math.sign(event.deltaY) * 0.22)));
+  const start = Math.max(0, timeView.start + anchor * (length - nextLength));
+  timeView = { start, end: start + nextLength };
+  render(document.activeElement);
+}
+
+for (const canvas of [carrierCanvas, pulsesCanvas, currentsCanvas]) {
+  canvas.addEventListener("wheel", zoomTime, { passive: false });
+}
 
 const observer = new ResizeObserver(() => render(document.activeElement));
 for (const canvas of [vectorCanvas, carrierCanvas, pulsesCanvas, currentsCanvas]) observer.observe(canvas);

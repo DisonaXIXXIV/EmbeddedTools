@@ -105,9 +105,10 @@ tbody th { font-weight: 600; white-space: nowrap; }
 
 .current-values output { color: var(--phase); }
 .note { margin: 0.55rem 0 0; color: var(--muted); font-size: 0.8125rem; }
+.plot-hint { margin: 0; }
 
 canvas { display: block; width: 100%; }
-#vector { height: 245px; margin-top: 0.4rem; cursor: crosshair; }
+#vector { height: 245px; margin-top: 0.4rem; cursor: crosshair; touch-action: none; }
 .plot { margin-top: 0.5rem; }
 #carrier { height: 150px; }
 #pulses { height: 160px; }

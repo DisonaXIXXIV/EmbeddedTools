@@ -61,15 +61,18 @@
             </select>
           </label>
         </div>
-        <canvas id="vector" tabindex="0" aria-label="Шестиугольник векторов напряжения. Выберите вектор кликом или стрелками."></canvas>
+        <canvas id="vector" tabindex="0" aria-label="Шестиугольник векторов напряжения. Выберите вектор кликом, перетаскиванием или стрелками."></canvas>
         <output id="voltage" class="values"></output>
-        <p class="note">Щёлкните в шестиугольнике, чтобы выставить CMPA. Напряжение ЗПТ — 540 В.</p>
+        <p class="note">Задайте вектор кликом или перетаскиванием, чтобы выставить CMPA. Напряжение ЗПТ — 540 В.</p>
       </section>
     </div>
 
     <section class="panel" aria-labelledby="carrier-title">
-      <h2 id="carrier-title">Несущая и CMPA</h2>
-      <canvas id="carrier" class="plot" role="img" aria-label="Треугольная несущая и три уровня CMPA за один период ШИМ"></canvas>
+      <div class="panel-heading">
+        <h2 id="carrier-title">Несущая и CMPA</h2>
+        <span class="note plot-hint">Колесо мыши меняет масштаб времени на всех графиках</span>
+      </div>
+      <canvas id="carrier" class="plot" role="img" aria-label="Треугольная несущая и три уровня CMPA"></canvas>
     </section>
 
     <section class="panel" aria-labelledby="pulses-title">
