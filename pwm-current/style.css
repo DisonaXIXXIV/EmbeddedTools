@@ -13,6 +13,8 @@
   --phase-a: #2468c4;
   --phase-b: #b94717;
   --phase-c: #167444;
+  --cursor-yellow: #a16b00;
+  --cursor-blue: #164fd2;
   background: var(--page);
   color: var(--text);
 }
@@ -31,6 +33,8 @@
     --phase-a: #78aaff;
     --phase-b: #ff9e68;
     --phase-c: #65d391;
+    --cursor-yellow: #ffda60;
+    --cursor-blue: #65a6ff;
   }
 }
 
@@ -110,8 +114,7 @@ tbody th { font-weight: 600; white-space: nowrap; }
 canvas { display: block; width: 100%; }
 #vector { height: 245px; margin-top: 0.4rem; cursor: crosshair; touch-action: none; }
 .plot { margin-top: 0.5rem; }
-#carrier { height: 150px; }
-#pulses { height: 160px; }
+#switching { height: 270px; }
 #currents { height: 236px; }
 
 @media (max-width: 44rem) {

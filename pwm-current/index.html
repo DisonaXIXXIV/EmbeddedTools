@@ -67,18 +67,13 @@
       </section>
     </div>
 
-    <section class="panel" aria-labelledby="carrier-title">
+    <section class="panel" aria-labelledby="switching-title">
       <div class="panel-heading">
-        <h2 id="carrier-title">Несущая и CMPA</h2>
-        <span class="note plot-hint">Колесо мыши меняет масштаб времени на всех графиках</span>
+        <h2 id="switching-title">Несущая, CMPA и импульсы ШИМ</h2>
+        <span class="note plot-hint">Колесо — масштаб · Левая кнопка — жёлтый курсор · Правая — синий</span>
       </div>
-      <canvas id="carrier" class="plot" role="img" aria-label="Треугольная несущая и три уровня CMPA"></canvas>
-    </section>
-
-    <section class="panel" aria-labelledby="pulses-title">
-      <h2 id="pulses-title">Импульсы ШИМ</h2>
-      <canvas id="pulses" class="plot" role="img" aria-label="Управление верхними ключами трёх стоек на общей оси времени"></canvas>
-      <p class="note">1 — открыт верхний ключ, 0 — нижний. Сигналы комплементарные, без паузы между переключениями.</p>
+      <canvas id="switching" class="plot" role="img" aria-label="Треугольная несущая, три уровня CMPA и импульсы верхних ключей трёх стоек на общей оси времени"></canvas>
+      <p class="note">Высокий уровень — открыт верхний ключ, низкий — нижний. Сигналы комплементарные, без паузы между переключениями.</p>
     </section>
 
     <section class="panel" aria-labelledby="currents-title">
