@@ -104,6 +104,9 @@
     font-size: 17px;
     line-height: 1;
   }
+  button[aria-controls^="sync-"]::after { content: " ▾"; }
+  button[aria-controls^="sync-"][aria-expanded="true"]::after { content: " ▴"; }
+  tr[id^="sync-"] .row, tr[id^="sync-"] .hint { max-width: min(1050px, 85vw); }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; min-width: 760px; }
   th, td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
@@ -207,6 +210,7 @@
             <th title="Уровень сравнения A — на графике штриховая линия">CMPA <button type="button"
               class="reset-button" data-reset="cmpa" aria-label="Сбросить все CMPA в 0"
               title="Сбросить все CMPA в 0">↺</button></th>
+            <th>Синхронизация</th>
             <th title="Опорный таймер: сдвиг остальных считается от него">Опорный</th>
             <th title="На сколько тактов этот таймер опережает опорный (минус — отстаёт)">Сдвиг, тактов</th>
             <th>Сдвиг, °</th>
@@ -264,6 +268,13 @@
       Сдвиг — разность этих мест у таймера и опорного, приведённая к ±½ периода:
       плюс значит, что таймер опережает опорный. Сдвиг считается только у таймеров
       с тем же периодом, что у опорного.</p>
+    <p><b>Синхронизация.</b> Ноль ePWM1 по умолчанию выдаёт SYNCOUT. При сквозной передаче
+      импульс идёт дальше без дополнительной загрузки в цепи передачи. Если выбрать TBCTR = 0,
+      модуль формирует новый импульс при собственном нуле. При делителях 1 ведомый загружает
+      TBPHS через два такта. Например, для синфазного счёта вверх при одинаковых периодах
+      задайте TBPHS = 2 и PHDIR = 1. В серых полях показаны расчётные TBCTR и CTRDIR при t = 0.
+      Отключите PHSEN, чтобы вернуться к исходному снимку. Выбор опорного таймера влияет
+      только на измерение сдвига.</p>
     <p>Предполагается, что все таймеры тактируются одним TBCLK (одинаковые
       CLKDIV и HSPCLKDIV) и что значения прочитаны в один такт — например, при
       остановке по точке останова с замороженными таймерами.</p>
@@ -286,11 +297,74 @@ const SETS_KEY = "epwm-sets";
 
 // Пример по умолчанию: восемь таймеров вверх-вниз, разнесённых на 45°, —
 // сразу видно, что страница умеет показывать сдвиг.
+// Внутренние маршруты F28379D для первых восьми модулей (номера с единицы).
+const sources = [[], [1], [2], [1], [4], [5], [1, 4], [7]];
+const SYNC_DELAY = 2; // TBCLK = EPWMCLK (CLKDIV = HSPCLKDIV = 1)
+const syncPlans = new WeakMap();
+
+function syncDefaults(i) {
+  return { phsen: false, phase: 0, phdir: 1, source: sources[i][0] || 0,
+    out: i === 0 ? "zero" : "pass" };
+}
+
+function phasePosition(t) {
+  return cyclePosition({ ...t, ctr: t.phase, dir: t.phdir });
+}
+
+// Установившийся режим. Храним моменты импульсов за период ведущего.
+// Каждый интервал между загрузками начинается с одного и того же TBPHS.
+function buildSync(s) {
+  const outputs = [];
+  s.timers.forEach((t, i) => {
+    const input = outputs[t.source - 1];
+    // Сквозной SYNCOUT передаёт исходный импульс. Задержка относится к загрузке TBCTR.
+    const plan = t.phsen && t.phase <= t.prd && input ? {
+      period: input.period,
+      pulses: input.pulses.map(x => (x + SYNC_DELAY) % input.period).sort((a, b) => a - b),
+    } : null;
+    syncPlans.set(t, plan);
+    if (t.out === "pass") outputs[i] = input;
+    if (t.out !== "zero" || t.prd > 65535) return;
+    const T = cycleLength(t);
+    const zero = t.mode === "down" ? t.prd : 0;
+    if (!plan) {
+      outputs[i] = { period: T, pulses: [mod(zero - cyclePosition(t), T)] };
+      return;
+    }
+    const { period, pulses } = plan;
+    const offset = mod(zero - phasePosition(t), T);
+    const events = [];
+    pulses.forEach((start, k) => {
+      const end = pulses[k + 1] ?? pulses[0] + period;
+      for (let tick = start + offset; tick < end; tick += T) events.push(tick % period);
+    });
+    if (events.length) outputs[i] = { period, pulses: events.sort((a, b) => a - b) };
+  });
+}
+
+// Последний импульс не позднее tick, включая отрицательную часть оси.
+function lastPulse({ period, pulses }, tick) {
+  const local = mod(tick, period);
+  let lo = 0, hi = pulses.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (pulses[mid] <= local) lo = mid + 1;
+    else hi = mid;
+  }
+  return tick - local + (lo ? pulses[lo - 1] : pulses.at(-1) - period);
+}
+
+function positionAt(t, tick = 0) {
+  const plan = syncPlans.get(t);
+  const pos = plan ? phasePosition(t) + tick - lastPulse(plan, tick) : cyclePosition(t) + tick;
+  return mod(pos, cycleLength(t));
+}
+
 function defaultState() {
   const ctr = [0, 250, 500, 750, 1000, 750, 500, 250];
   const dir = [1, 1, 1, 1, 0, 0, 0, 0];
   return {
-    timers: ctr.map((c, i) => ({ on: true, mode: "updown", prd: 1000, ctr: c, dir: dir[i], cmpa: 500 })),
+    timers: ctr.map((c, i) => ({ on: true, mode: "updown", prd: 1000, ctr: c, dir: dir[i], cmpa: 500, ...syncDefaults(i) })),
     reference: 0,
     // Порядок графиков сверху вниз — номера таймеров (с нуля). Таблица идёт
     // в том же порядке, чтобы строка стояла рядом со своим графиком.
@@ -334,7 +408,7 @@ function mod(a, n) {
 // Значение счётчика в такт tick (0 — момент снимка).
 function counterAt(t, tick) {
   const T = cycleLength(t);
-  const p = mod(cyclePosition(t) + tick, T);
+  const p = positionAt(t, tick);
   if (t.mode === "up") return p;
   if (t.mode === "down") return t.prd - p;
   return p <= t.prd ? p : T - p;
@@ -343,7 +417,7 @@ function counterAt(t, tick) {
 function directionAt(t, tick) {
   if (t.mode === "up") return 1;
   if (t.mode === "down") return 0;
-  const p = mod(cyclePosition(t) + tick, cycleLength(t));
+  const p = positionAt(t, tick);
   return p < t.prd ? 1 : 0;
 }
 
@@ -353,7 +427,7 @@ function shiftFromReference(t) {
   const ref = state.timers[state.reference];
   const T = cycleLength(t);
   if (T !== cycleLength(ref)) return null;
-  let d = mod(cyclePosition(t) - cyclePosition(ref), T);
+  let d = mod(positionAt(t) - positionAt(ref), T);
   if (d > T / 2) d -= T;
   return d;
 }
@@ -370,6 +444,12 @@ function sanitize(s) {
   const timers = base.timers.map((d, i) => {
     const t = s.timers[i] || {};
     return {
+      ...syncDefaults(i),
+      phsen: i > 0 && !!t.phsen,
+      phase: Number.isInteger(+t.phase) && +t.phase >= 0 && +t.phase <= 65535 ? +t.phase : 0,
+      phdir: +t.phdir === 0 ? 0 : 1,
+      source: sources[i].includes(+t.source) ? +t.source : syncDefaults(i).source,
+      out: ["zero", "off", ...(i ? ["pass"] : [])].includes(t.out) ? t.out : syncDefaults(i).out,
       on: t.on !== false,
       mode: MODE_NAMES[t.mode] ? t.mode : d.mode,
       prd: Number.isFinite(+t.prd) && +t.prd >= 1 ? Math.round(+t.prd) : d.prd,
@@ -413,6 +493,7 @@ function encodeHash(s) {
     "a=" + s.timers.map((t) => t.cmpa).join(","),
     "d=" + s.timers.map((t) => t.dir).join(""),
     "e=" + s.timers.map((t) => (t.on ? 1 : 0)).join(""),
+    "sync=" + s.timers.map(t => [+t.phsen, t.phase, t.phdir, t.source, t.out].join(".")).join(","),
     "r=" + s.reference,
   ];
   if (s.order.some((v, k) => v !== k)) parts.push("n=" + s.order.map((i) => i + 1).join(""));
@@ -433,9 +514,11 @@ function decodeHash(hash) {
   const a = (params.get("a") || "").split(",");
   const d = (params.get("d") || "").split("");
   const e = (params.get("e") || "").split("");
+  const sync = (params.get("sync") || "").split(",");
   const timers = [];
   for (let i = 0; i < TIMER_COUNT; i++) {
-    timers.push({ mode: letterMode[m[i]], prd: p[i], ctr: c[i], cmpa: a[i], dir: d[i], on: e[i] !== "0" });
+    const [enabled, phase, phdir, source, out] = (sync[i] || "").split(".");
+    timers.push({ phsen: enabled === "1", phase, phdir, source, out, mode: letterMode[m[i]], prd: p[i], ctr: c[i], cmpa: a[i], dir: d[i], on: e[i] !== "0" });
   }
   return sanitize({
     timers,
@@ -569,6 +652,7 @@ function syncModeButtons(group, selected) {
   });
 }
 
+const panels = [];
 function buildTable() {
   const buttons = modeButtons();
   modeAll.innerHTML = buttons;
@@ -586,6 +670,7 @@ function buildTable() {
         <option value="0">0 — вниз</option>
       </select></td>
       <td><input type="number" data-f="cmpa" min="0" max="65535"></td>
+      <td><button aria-controls="sync-${i}" aria-expanded="false" aria-label="Синхронизация ePWM${i + 1}">Настроить</button></td>
       <td><input type="radio" name="reference" data-f="reference" aria-label="Опорный ePWM${i + 1}"></td>
       <td class="num" data-o="shift"></td>
       <td class="num" data-o="deg"></td>`;
@@ -600,6 +685,37 @@ function buildTable() {
         update({ table: false });
       }
     });
+    const panel = document.createElement("tr");
+    panel.id = "sync-" + i;
+    panel.hidden = true;
+    panel.innerHTML = `
+      <td colspan="12" style="background:var(--bg);white-space:normal;padding:12px">
+        <div class="row">
+          <strong style="color:var(--t${i + 1})">ePWM${i + 1}</strong>
+          <label>SYNCIN <select data-f="source" ${sources[i].length < 2 ? "disabled" : ""}>
+            ${sources[i].map(n => `<option value="${n}">ePWM${n}</option>`).join("") || '<option value="0">Нет входа</option>'}
+          </select></label>
+          <label><input type="checkbox" data-f="phsen" ${i ? "" : "disabled"}> PHSEN</label>
+          <label>TBPHS, тактов <input type="number" min="0" max="65535" data-f="phase"></label>
+          <label>PHDIR <select data-f="phdir">
+            <option value="1">1 — вверх</option><option value="0">0 — вниз</option>
+          </select></label>
+          <label>SYNCOSEL <select data-f="out">
+            <option value="zero">TBCTR = 0</option>
+            ${i ? '<option value="pass">Передать SYNCIN</option>' : ""}
+            <option value="off">SYNCOUT выкл.</option>
+          </select></label>
+        </div>
+        <div class="hint">${i ? "При PHSEN каждый импульс SYNCIN загружает TBPHS в TBCTR. PHDIR действует только в режиме вверх-вниз." : "ePWM1 задаёт синхронизацию цепочки. Внешние импульсы не моделируются."}
+          Показан установившийся режим при CLKDIV = HSPCLKDIV = 1. Загрузка через 2 такта TBCLK после SYNC. Сдвиг указан при t = 0. Кружки на несущей отмечают загрузку фазы.</div>
+      </td>`;
+    panels.push(panel);
+    panel.addEventListener("input", ev => onRowInput(i, ev.target));
+    const toggle = tr.querySelector("[aria-controls]");
+    toggle.onclick = () => {
+      panel.hidden = !panel.hidden;
+      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    };
     addRowDrag(tr, i);
     tbody.appendChild(tr);
     rows.push(tr);
@@ -611,6 +727,13 @@ function onRowInput(i, el) {
   if (!f) return;
   const t = state.timers[i];
   if (f === "on") t.on = el.checked;
+  else if (f === "phsen") t.phsen = el.checked;
+  else if (f === "out") t.out = el.value;
+  else if (f === "source" || f === "phdir") t[f] = +el.value;
+  else if (f === "phase") {
+    if (!el.value || !el.validity.valid) return;
+    t.phase = +el.value;
+  }
   else if (f === "dir") t.dir = +el.value;
   else if (f === "reference") state.reference = i;
   else if (f === "prd" || f === "ctr" || f === "cmpa") {
@@ -683,7 +806,7 @@ function sortByShift() {
     const t = state.timers[i];
     const T = cycleLength(t);
     if (T !== cycleLength(state.timers[ref])) return Infinity;
-    return mod(cyclePosition(t) - cyclePosition(state.timers[ref]), T) / T;
+    return mod(positionAt(t) - positionAt(state.timers[ref]), T) / T;
   };
   state.order = [...state.order].sort((a, b) => key(a) - key(b) || a - b);
   update();
@@ -691,7 +814,7 @@ function sortByShift() {
 
 function syncTable() {
   state.order.forEach((i, k) => {
-    tbody.appendChild(rows[i]);
+    tbody.append(rows[i], panels[i]);
     rows[i].querySelector('[data-move="-1"]').disabled = k === 0;
     rows[i].querySelector('[data-move="1"]').disabled = k === TIMER_COUNT - 1;
   });
@@ -721,6 +844,24 @@ function updateDerived() {
   syncModeButtons(modeAll, state.timers.every((t) => t.mode === firstMode) ? firstMode : null);
   rows.forEach((tr, i) => {
     const t = state.timers[i];
+    const panel = panels[i];
+    const field = f => panel.querySelector(`[data-f="${f}"]`);
+    field("phsen").checked = t.phsen;
+    for (const f of ["source", "out", "phase", "phdir"]) setIfIdle(field(f), t[f]);
+    field("phase").disabled = !t.phsen;
+    field("phdir").disabled = !t.phsen || t.mode !== "updown";
+    const synced = !!syncPlans.get(t);
+    const toggle = tr.querySelector("[aria-controls]");
+    toggle.textContent = t.phsen ? (synced ? "φ " + t.phase : "Нет SYNC") :
+      t.out === "zero" ? "SYNC · 0" : t.out === "off" ? "Выкл." : "Сквозная";
+    toggle.classList.toggle("primary", synced);
+    for (const f of ["ctr", "dir"]) {
+      const input = tr.querySelector(`[data-f="${f}"]`);
+      input.disabled = synced;
+      setIfIdle(input, synced ? (f === "ctr" ? counterAt(t, 0) : directionAt(t, 0)) : t[f]);
+    }
+    if (t.phsen && !synced) warnings.push(`ePWM${i + 1}: ` +
+      (t.phase > t.prd ? "TBPHS больше TBPRD." : "На входе SYNCIN нет импульсов.") + " Используется снимок.");
     tr.classList.toggle("off", !t.on);
     syncModeButtons(tr, t.mode);
     // В счёте вверх или вниз направление задано режимом, поле лишь для сверки.
@@ -746,6 +887,7 @@ function updateDerived() {
     const name = "ePWM" + (i + 1);
     if (t.cmpa > t.prd) warnings.push(`${name}: CMPA = ${t.cmpa} больше TBPRD = ${t.prd} — счётчик его не достигнет.`);
     if (t.cmpa < 0) warnings.push(`${name}: CMPA отрицательный.`);
+    if (synced) return;
     if (t.ctr > t.prd) warnings.push(`${name}: TBCTR = ${t.ctr} больше TBPRD = ${t.prd} — взято TBPRD.`);
     if (t.ctr < 0) warnings.push(`${name}: TBCTR отрицательный — взят 0.`);
     if (t.mode === "up" && t.dir === 0) warnings.push(`${name}: счёт вверх, а CTRDIR = 0 — направление не учтено.`);
@@ -826,9 +968,10 @@ function visibleTimers() {
 // нулю. От него ведётся окно, чтобы в разных наборах опорная несущая
 // начиналась в одной точке и различались только остальные.
 function referenceZeroTick(s) {
+  buildSync(s);
   const ref = s.timers[s.reference];
   const zeroPosition = ref.mode === "down" ? ref.prd : 0;
-  return -mod(cyclePosition(ref) - zeroPosition, cycleLength(ref));
+  return -mod(positionAt(ref) - zeroPosition, cycleLength(ref));
 }
 
 function resetView() {
@@ -1017,7 +1160,59 @@ function draw() {
 // Счётчик — ломаная по целым тактам. Наклон меняется только в начале
 // периода и на TBPRD, поэтому достаточно этих вершин; между ними линейная
 // интерполяция точно проходит через значения в каждом такте.
+// Между загрузками фазы рисуем только вершины и точки сброса.
+function drawSynced(t, plan, color, tx, ty) {
+  const T = cycleLength(t);
+  const span = view.t1 - view.t0;
+  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  const markers = [];
+  let end = view.t1;
+  let budget = 40000;
+  while (end >= view.t0 && budget > 0) {
+    const pulse = lastPulse(plan, Math.floor(end));
+    const start = Math.max(view.t0, pulse);
+    const y = ty(counterAt(t, start));
+    ctx.moveTo(tx(start), y);
+    if (pulse >= view.t0) {
+      markers.push([tx(pulse), y]);
+      ctx.lineTo(tx(pulse), ty(counterAt(t, pulse - 1)));
+      ctx.moveTo(tx(start), y);
+    }
+    let k = pulse - phasePosition(t);
+    k += Math.floor((start - k) / T) * T;
+    for (; k <= end && budget-- > 0; k += T) {
+      for (const x of [k, k + t.prd]) {
+        if (x > start && x < end) ctx.lineTo(tx(x), ty(counterAt(t, x)));
+      }
+    }
+    ctx.lineTo(tx(end), ty(counterAt(t, end)));
+    if (pulse - 1 >= end) break;
+    end = pulse - 1;
+    if (pulse > view.t0) {
+      ctx.moveTo(tx(end), ty(counterAt(t, end)));
+      ctx.lineTo(tx(pulse), ty(counterAt(t, end)));
+    }
+  }
+  if (budget <= 0) {
+    ctx.save();
+    ctx.globalAlpha = 0.25;
+    ctx.fillRect(tx(view.t0), ty(t.prd), tx(view.t0 + span) - tx(view.t0), ty(0) - ty(t.prd));
+    ctx.restore();
+    return;
+  }
+  ctx.stroke();
+  if (markers.length < 150) for (const [x, y] of markers) {
+    ctx.beginPath();
+    ctx.arc(x, y, 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+}
+
 function drawCounter(t, color, tx, ty) {
+  const plan = syncPlans.get(t);
+  if (plan) return drawSynced(t, plan, color, tx, ty);
   const T = cycleLength(t);
   const p0 = cyclePosition(t);
   const v0 = t.mode === "down" ? t.prd : 0;
@@ -1173,6 +1368,7 @@ canvas.addEventListener("wheel", (ev) => {
 // ---------- Сборка ----------
 
 function update({ table = true, resetView: reset = false } = {}) {
+  buildSync(state);
   if (table) syncTable();
   renderSets();
   updateDerived();
