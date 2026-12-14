@@ -269,7 +269,8 @@
     <div id="plot-wrap"><canvas id="plot"></canvas></div>
     <div id="height-grip" class="height-grip" title="Потяните, чтобы изменить высоту графиков; двойной щелчок — обычная высота"></div>
     <div class="hint">«Показать один период» ставит у левого края ноль опорного таймера.
-      Колесо мыши — масштаб по времени, перетаскивание — сдвиг.
+      Разведите или сведите два пальца на графике, чтобы изменить масштаб времени.
+      Одним пальцем сдвигайте график по горизонтали. На компьютере используйте колесо мыши и перетаскивание.
       Наведите курсор, чтобы увидеть значения всех счётчиков в этот такт.
       Порядок графиков меняется стрелками ▲▼ или перетаскиванием строки за ⠿ в таблице.
       Высоту графиков можно менять, потянув за полоску под ними, или кнопкой «Во всю высоту».</div>
@@ -1424,25 +1425,62 @@ function tickFromEvent(ev) {
   return { tick: view.t0 + (x - x0) / (x1 - x0) * (view.t1 - view.t0), inside: x >= x0 && x <= x1, x0, x1 };
 }
 
-let drag = null;
+const pointers = new Map();
+let gesture = null;
+
+function pointerGeometry() {
+  const [a, b] = pointers.values();
+  if (!b) return { clientX: a.clientX, distance: 1 };
+  return {
+    clientX: (a.clientX + b.clientX) / 2,
+    distance: Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)),
+  };
+}
+
+// При смене числа пальцев начинаем отсчёт от текущего окна без скачка.
+function startGesture() {
+  if (!pointers.size) {
+    gesture = null;
+    return;
+  }
+  const center = pointerGeometry();
+  const { tick, x0, x1 } = tickFromEvent(center);
+  gesture = { tick, distance: center.distance, span: view.t1 - view.t0,
+    left: canvas.getBoundingClientRect().left + x0, width: x1 - x0 };
+}
 
 canvas.addEventListener("pointerdown", (ev) => {
+  if (pointers.size >= 2) return;
   canvas.setPointerCapture(ev.pointerId);
-  drag = { x: ev.clientX, t0: view.t0, t1: view.t1 };
+  pointers.set(ev.pointerId, ev);
+  startGesture();
+  if (pointers.size === 2) {
+    hoverTick = null;
+    draw();
+  }
 });
 canvas.addEventListener("pointermove", (ev) => {
-  const { tick, inside, x0, x1 } = tickFromEvent(ev);
-  if (drag) {
-    const dt = (ev.clientX - drag.x) / (x1 - x0) * (drag.t1 - drag.t0);
-    view = { t0: drag.t0 - dt, t1: drag.t1 - dt };
+  if (gesture) {
+    if (!pointers.has(ev.pointerId)) return;
+    pointers.set(ev.pointerId, ev);
+    const { clientX, distance } = pointerGeometry();
+    const span = pointers.size === 1 ? gesture.span :
+      Math.max(Math.min(8, gesture.span), Math.min(1e9, gesture.span * gesture.distance / distance));
+    const t0 = gesture.tick - (clientX - gesture.left) / gesture.width * span;
+    view = { t0, t1: t0 + span };
   }
-  hoverTick = inside ? Math.round(tick) : null;
+  const { tick, inside } = tickFromEvent(ev);
+  hoverTick = inside && pointers.size < 2 ? Math.round(tick) : null;
   draw();
 });
-canvas.addEventListener("pointerup", () => { drag = null; });
-canvas.addEventListener("pointercancel", () => { drag = null; });
+function endPointer(ev) {
+  if (pointers.delete(ev.pointerId)) startGesture();
+}
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  canvas.addEventListener(event, endPointer);
+}
 canvas.addEventListener("pointerleave", () => {
-  if (!drag) { hoverTick = null; draw(); }
+  if (!gesture) { hoverTick = null; draw(); }
 });
 canvas.addEventListener("wheel", (ev) => {
   ev.preventDefault();
