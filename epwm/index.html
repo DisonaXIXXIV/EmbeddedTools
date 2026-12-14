@@ -104,9 +104,25 @@
     font-size: 17px;
     line-height: 1;
   }
-  button[aria-controls^="sync-"]::after { content: " ▾"; }
-  button[aria-controls^="sync-"][aria-expanded="true"]::after { content: " ▴"; }
-  tr[id^="sync-"] .row, tr[id^="sync-"] .hint { max-width: min(1050px, 85vw); }
+  button[aria-controls^="sync-"]::after { content: " …"; }
+  html:has(dialog[open]) { overflow: hidden; }
+  dialog {
+    width: min(420px, calc(100vw - 24px)); max-height: 90dvh; padding: 18px;
+    background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 16px; box-shadow: 0 16px 64px #0003; overscroll-behavior: contain;
+  }
+  dialog::backdrop { background: #08142688; }
+  dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  dialog header strong { font-size: 17px; }
+  dialog button { min-height: 42px; }
+  dialog label { display: grid; grid-template-columns: 39% minmax(0, 1fr); align-items: center; min-height: 48px; }
+  dialog select, dialog input[type="number"] { width: 100%; min-width: 0; height: 40px; font-size: 16px; }
+  dialog input[type="checkbox"] { width: 22px; height: 22px; margin: 0; }
+  dialog .hint { margin-top: 12px; line-height: 1.5; }
+  @media (max-width: 600px) {
+    button[aria-controls^="sync-"] { min-height: 40px; }
+    dialog label { font-size: 13px; }
+  }
   .table-wrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; min-width: 760px; }
   th, td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
@@ -244,10 +260,12 @@
       <label><input id="overlay" type="checkbox"> Наложить на один график</label>
       <label><input id="common-scale" type="checkbox" checked> Общая шкала по вертикали</label>
       <label><input id="show-cmpa" type="checkbox" checked> Показывать CMPA</label>
+      <label><input id="show-sync" type="checkbox" checked> Стрелки SYNC</label>
       <label>TBCLK, МГц <input id="tbclk" type="number" min="0" step="any" placeholder="—" title="Если задать, ось времени подпишется и в микросекундах"></label>
       <button id="reset-view" title="Окно в один период, левый край — ноль опорного таймера">Показать один период</button>
       <button id="fit-height" title="Графики во всю высоту окна; ширина не меняется (Esc — вернуть)">Во всю высоту</button>
     </div>
+    <div class="hint" id="sync-routes" hidden></div>
     <div id="plot-wrap"><canvas id="plot"></canvas></div>
     <div id="height-grip" class="height-grip" title="Потяните, чтобы изменить высоту графиков; двойной щелчок — обычная высота"></div>
     <div class="hint">«Показать один период» ставит у левого края ноль опорного таймера.
@@ -319,7 +337,7 @@ function buildSync(s) {
     const input = outputs[t.source - 1];
     // Сквозной SYNCOUT передаёт исходный импульс. Задержка относится к загрузке TBCTR.
     const plan = t.phsen && t.phase <= t.prd && input ? {
-      period: input.period,
+      emitter: input.emitter, period: input.period,
       pulses: input.pulses.map(x => (x + SYNC_DELAY) % input.period).sort((a, b) => a - b),
     } : null;
     syncPlans.set(t, plan);
@@ -328,7 +346,7 @@ function buildSync(s) {
     const T = cycleLength(t);
     const zero = t.mode === "down" ? t.prd : 0;
     if (!plan) {
-      outputs[i] = { period: T, pulses: [mod(zero - cyclePosition(t), T)] };
+      outputs[i] = { emitter: i, period: T, pulses: [mod(zero - cyclePosition(t), T)] };
       return;
     }
     const { period, pulses } = plan;
@@ -338,7 +356,7 @@ function buildSync(s) {
       const end = pulses[k + 1] ?? pulses[0] + period;
       for (let tick = start + offset; tick < end; tick += T) events.push(tick % period);
     });
-    if (events.length) outputs[i] = { period, pulses: events.sort((a, b) => a - b) };
+    if (events.length) outputs[i] = { emitter: i, period, pulses: events.sort((a, b) => a - b) };
   });
 }
 
@@ -670,7 +688,7 @@ function buildTable() {
         <option value="0">0 — вниз</option>
       </select></td>
       <td><input type="number" data-f="cmpa" min="0" max="65535"></td>
-      <td><button aria-controls="sync-${i}" aria-expanded="false" aria-label="Синхронизация ePWM${i + 1}">Настроить</button></td>
+      <td><button aria-controls="sync-${i}" aria-haspopup="dialog" aria-label="Синхронизация ePWM${i + 1}">Настроить</button></td>
       <td><input type="radio" name="reference" data-f="reference" aria-label="Опорный ePWM${i + 1}"></td>
       <td class="num" data-o="shift"></td>
       <td class="num" data-o="deg"></td>`;
@@ -685,18 +703,20 @@ function buildTable() {
         update({ table: false });
       }
     });
-    const panel = document.createElement("tr");
+    const panel = document.createElement("dialog");
     panel.id = "sync-" + i;
-    panel.hidden = true;
+    panel.setAttribute("aria-labelledby", "sync-title-" + i);
     panel.innerHTML = `
-      <td colspan="12" style="background:var(--bg);white-space:normal;padding:12px">
-        <div class="row">
-          <strong style="color:var(--t${i + 1})">ePWM${i + 1}</strong>
+      <header>
+        <strong id="sync-title-${i}">SYNC · <span style="color:var(--t${i + 1})">ePWM${i + 1}</span></strong>
+        <button class="primary" autofocus>Готово</button>
+      </header>
+      <div>
           <label>SYNCIN <select data-f="source" ${sources[i].length < 2 ? "disabled" : ""}>
             ${sources[i].map(n => `<option value="${n}">ePWM${n}</option>`).join("") || '<option value="0">Нет входа</option>'}
           </select></label>
-          <label><input type="checkbox" data-f="phsen" ${i ? "" : "disabled"}> PHSEN</label>
-          <label>TBPHS, тактов <input type="number" min="0" max="65535" data-f="phase"></label>
+          <label>PHSEN <input type="checkbox" data-f="phsen" ${i ? "" : "disabled"}></label>
+          <label>TBPHS, тактов <input type="number" min="0" max="65535" inputmode="numeric" data-f="phase"></label>
           <label>PHDIR <select data-f="phdir">
             <option value="1">1 — вверх</option><option value="0">0 — вниз</option>
           </select></label>
@@ -708,13 +728,23 @@ function buildTable() {
         </div>
         <div class="hint">${i ? "При PHSEN каждый импульс SYNCIN загружает TBPHS в TBCTR. PHDIR действует только в режиме вверх-вниз." : "ePWM1 задаёт синхронизацию цепочки. Внешние импульсы не моделируются."}
           Показан установившийся режим при CLKDIV = HSPCLKDIV = 1. Загрузка через 2 такта TBCLK после SYNC. Сдвиг указан при t = 0. Кружки на несущей отмечают загрузку фазы.</div>
-      </td>`;
+      `;
+    document.body.append(panel);
     panels.push(panel);
     panel.addEventListener("input", ev => onRowInput(i, ev.target));
     const toggle = tr.querySelector("[aria-controls]");
     toggle.onclick = () => {
-      panel.hidden = !panel.hidden;
-      toggle.setAttribute("aria-expanded", String(!panel.hidden));
+      panel.showModal();
+      panel.scrollTop = 0;
+    };
+    panel.querySelector("button").onclick = () => panel.close();
+    panel.onclick = ev => {
+      if (ev.target !== panel) return;
+      const r = panel.getBoundingClientRect();
+      if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) panel.close();
+    };
+    panel.onclose = () => {
+      panel.querySelector('[data-f="phase"]').value = state.timers[i].phase;
     };
     addRowDrag(tr, i);
     tbody.appendChild(tr);
@@ -814,7 +844,7 @@ function sortByShift() {
 
 function syncTable() {
   state.order.forEach((i, k) => {
-    tbody.append(rows[i], panels[i]);
+    tbody.append(rows[i]);
     rows[i].querySelector('[data-move="-1"]').disabled = k === 0;
     rows[i].querySelector('[data-move="1"]').disabled = k === TIMER_COUNT - 1;
   });
@@ -1077,18 +1107,22 @@ function draw() {
   if (f > 0) ctx.fillText("мкс", 2, plotBottom + 18);
 
   if (L.vis.length === 0) {
+    routes.hidden = true;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("Нет включённых таймеров", (x0 + x1) / 2, (L.margin.top + plotBottom) / 2);
     return;
   }
 
+  const scales = new Map();
   lanes.forEach((lane) => {
     const scale = state.overlay || state.commonScale ? maxPrd : lane.items[0].t.prd;
     const pad = 6;
     const yTop = lane.top + pad;
     const yBottom = lane.top + L.laneHeight - pad;
     const ty = (v) => yBottom - v / scale * (yBottom - yTop);
+
+    lane.items.forEach(({ i }) => scales.set(i, ty));
 
     // Рамка полосы и уровни 0 и TBPRD.
     ctx.strokeStyle = css("--axis");
@@ -1154,7 +1188,63 @@ function draw() {
     ctx.setLineDash([]);
   }
 
+  drawSyncArrows(L.vis, scales, tx, x0, x1);
   if (hoverTick !== null) drawHover(L, tx, x0, x1, plotBottom);
+}
+
+const showSync = document.getElementById("show-sync");
+const routes = document.getElementById("sync-routes");
+showSync.addEventListener("change", draw);
+
+// Сквозные модули сохраняют номер исходного генератора импульса.
+function drawSyncArrows(visible, scales, tx, x0, x1) {
+  const labels = [];
+  if (showSync.checked) for (const { t, i } of visible) {
+    const plan = syncPlans.get(t);
+    if (!plan || !scales.has(plan.emitter)) continue;
+    const source = plan.emitter;
+    const from = scales.get(source)(0);
+    const to = scales.get(i)(t.phase);
+    const label = `ePWM${source + 1} → ePWM${i + 1}`;
+    labels.push(label);
+    const color = css(`--t${i + 1}`);
+    const origin = css(`--t${source + 1}`);
+    let tick = lastPulse(plan, Math.floor(view.t1));
+
+    // Ограничиваем число стрелок при сильном уменьшении масштаба.
+    while (tick >= view.t0 && tx(tick - SYNC_DELAY) >= x0 - 0.01) {
+      const a = tx(tick - SYNC_DELAY), b = tx(tick);
+      const bend = Math.min(20 + i * 6, (x1 - x0) / 4) * ((a + b) < x0 + x1 ? 1 : -1);
+      const rise = Math.max(-12, Math.min(12, (to - from) / 4));
+      ctx.save();
+      ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a, from);
+      ctx.bezierCurveTo(a + bend, from - 8, b + bend, to - rise, b, to);
+      ctx.stroke();
+      ctx.fillStyle = origin;
+      ctx.beginPath();
+      ctx.arc(a, from, 4, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.translate(b, to);
+      ctx.rotate(Math.atan2(rise, -bend));
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-10, -4.5);
+      ctx.lineTo(-10, 4.5);
+      ctx.fill();
+      ctx.restore();
+      const right = tick;
+      tick = lastPulse(plan, tick - Math.max(1, Math.ceil(32 * (view.t1 - view.t0) / (x1 - x0))));
+      if (tick >= right) break;
+    }
+  }
+  routes.hidden = !labels.length;
+  const text = "SYNC (+2 TBCLK)  " + labels.join("  ·  ");
+  if (routes.textContent !== text) routes.textContent = text;
 }
 
 // Счётчик — ломаная по целым тактам. Наклон меняется только в начале
@@ -1420,7 +1510,7 @@ document.getElementById("set-add").addEventListener("click", addSet);
 document.getElementById("set-rename").addEventListener("click", renameSet);
 document.getElementById("set-delete").addEventListener("click", deleteSet);
 document.addEventListener("keydown", (ev) => {
-  if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  if (document.querySelector("dialog[open]") || ev.ctrlKey || ev.altKey || ev.metaKey) return;
   if (ev.target.closest("input, select, textarea")) return;
   if (/^[1-9]$/.test(ev.key)) switchSet(+ev.key - 1);
 });
@@ -1433,7 +1523,7 @@ document.getElementById("fit-height").addEventListener("click", () => {
   }
 });
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && plotHeight === "fit") setPlotHeight(null);
+  if (!document.querySelector("dialog[open]") && ev.key === "Escape" && plotHeight === "fit") setPlotHeight(null);
 });
 
 // Полоска под графиком: тянется вниз-вверх, двойной щелчок — обычная высота.
